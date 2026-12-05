@@ -44,10 +44,10 @@ def per_gasdag(punten):
     return [{"datum": d, "prijs": round(mean(p), 5)} for d, p in sorted(groepen.items())]
 
 
-def energyzero(van, tot):
+def energyzero(van, tot, usage=3):
     url = ("https://api.energyzero.nl/v1/energyprices"
            f"?fromDate={van:%Y-%m-%dT%H:%M:%S.000Z}&tillDate={tot:%Y-%m-%dT%H:%M:%S.000Z}"
-           "&interval=4&usageType=3&inclBtw=false")
+           f"&interval=4&usageType={usage}&inclBtw=false")
     data = haal_json(url)
     return [(lees_tijd(p["readingDate"]), float(p["price"])) for p in data.get("Prices", [])]
 
@@ -83,6 +83,12 @@ def main():
                 print(naam, ", ".join(f"{d['datum'][5:]}={d['prijs']:.3f}" for d in reeks[-8:]))
             except Exception as fout:
                 print(f"{naam}: mislukt ({type(fout).__name__}: {fout})")
+        for u in (1, 2, 3, 4):
+            try:
+                ruw = energyzero(van, tot, u)
+                print(f"EnergyZero usageType={u}: {len(ruw)} punten, laatste:", [(t.isoformat(), p) for t, p in ruw[-3:]])
+            except Exception as fout:
+                print(f"EnergyZero usageType={u}: mislukt ({fout})")
         return 0
 
     for naam, site, haal in BRONNEN:
