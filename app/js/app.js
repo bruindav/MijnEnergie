@@ -1,3 +1,4 @@
+// fix-12: weerlocatie per adres; temperaturen opnieuw ophalen.
 // fix-10: meerdere adressen; elk adres heeft eigen gegevens.
 // fix-9: tabblad Gasprijs (actuele dagprijs, gemiddelde prijzen, voordeel t.o.v. vast).
 // fix-1: koppelt gegevens, berekeningen en grafieken aan de pagina.
@@ -12,7 +13,7 @@ import { leesCsv, dekking, kaleRijen } from './data.js';
 import { DRAGERS, controleer, naarWeergave } from './drager.js';
 import { standenNaarDagen } from './meterstanden.js';
 import { leesImportBestand, voegSamen } from './import.js';
-import { vulTemperaturenAan, LOCATIE } from './temperatuur.js';
+import { vulTemperaturenAan, LOCATIE, zoekLocatie } from './temperatuur.js';
 import { perPeriode, kerncijfers, standaardKernjaar, maandOverJaren, volleJaren, MIN_DAGEN_MAAND } from './bereken.js';
 import { periodeGrafiek, maandLijnen, spreiding, jaarKleur, fmt, zetDrager, prijsLijnen, voordeelStaven, fmtM3Prijs, periodeLabel } from './grafieken.js';
 import { laadTarieven, laadDagprijzen, prijsPerPeriode, ebTarief, STANDAARD_OPSLAG, BTW } from './gasprijs.js';
@@ -123,6 +124,7 @@ function activeer(drager) {
   toonStatus();
   teken();
   tekenGasprijs();
+  if (staat.adressen.length) toonTempStatus();
 }
 
 /** Bewaart de rijen van één drager en toont ze. rijen zijn al gecontroleerd (drager.js). */
@@ -216,11 +218,74 @@ function vorigAdres() {
 }
 const adresNaam = (id = staat.adres) => staat.adressen.find((a) => a.id === id)?.naam || 'Mijn adres';
 
+/** fix-12: plek voor het weer van het gekozen adres; zonder eigen plek De Bilt. */
+const weerLocatie = (id = staat.adres) => staat.adressen.find((a) => a.id === id)?.locatie || LOCATIE;
+
+function toonTempStatus() {
+  $('weer-plaats').textContent = weerLocatie().naam;
+  const rijen = [...staat.data.gas.rijen, ...staat.data.stroom.rijen];
+  if (!rijen.length) { $('temp-status').textContent = `Weer voor dit adres: ${weerLocatie().naam}.`; return; }
+  const met = rijen.filter((r) => r.temp_gem !== null && r.temp_gem !== undefined).length;
+  $('temp-status').textContent = `Weer voor dit adres: ${weerLocatie().naam}. ${met.toLocaleString('nl-NL')} van ${rijen.length.toLocaleString('nl-NL')} dagen hebben een temperatuur.`;
+}
+
+async function zetLocatie(id, tekst) {
+  try {
+    melding('melding-adres', 'Plaats zoeken…');
+    const locatie = await zoekLocatie(tekst);
+    staat.adressen = staat.adressen.map((a) => (a.id === id ? { ...a, locatie } : a));
+    await opslag.bewaarAdressen(staat.adressen);
+    toonAdressen();
+    melding('melding-adres', `Weer voor "${adresNaam(id)}": ${locatie.naam}.`, 'ok');
+    const heeft = heeftData('gas') || heeftData('stroom');
+    // eslint-disable-next-line no-alert
+    if (id === staat.adres && heeft && window.confirm(`De temperaturen van "${adresNaam(id)}" opnieuw ophalen voor ${locatie.naam}? De bestaande temperaturen van dit adres worden vervangen.`)) {
+      await haalTemperaturenOpnieuw();
+    }
+  } catch (fout) { melding('melding-adres', fout.message, 'fout'); }
+}
+
+/** fix-12: alle temperaturen van het gekozen adres vervangen door die van zijn weerlocatie. */
+async function haalTemperaturenOpnieuw() {
+  if (!heeftData('gas') && !heeftData('stroom')) { melding('melding-import', 'Er zijn nog geen gegevens voor dit adres.', 'let-op'); return; }
+  const plek = weerLocatie();
+  const knop = $('knop-temperaturen');
+  knop.disabled = true;
+  melding('melding-import', `Temperaturen ophalen voor ${plek.naam}…`);
+  try {
+    const leeg = (r) => ({ ...r, temp_gem: null, temp_min: null, temp_max: null });
+    const regels = [];
+    let gas = staat.data.gas.rijen.map(leeg);
+    let stroom = staat.data.stroom.rijen.map(leeg);
+    let fout = null; let ontbreekt = 0;
+    if (gas.length) {
+      const t = await vulTemperaturenAan(gas, plek); gas = t.dagen; fout = t.fout || fout; ontbreekt += t.ontbreekt;
+      regels.push(`Gas: ${t.aangevuld} dagen met temperatuur.`);
+    }
+    if (stroom.length) {
+      const gasTemp = new Map(gas.filter((g) => g.temp_gem !== null).map((g) => [g.datum, g]));
+      stroom = stroom.map((d) => (gasTemp.has(d.datum) ? { ...d, temp_gem: gasTemp.get(d.datum).temp_gem, temp_min: gasTemp.get(d.datum).temp_min, temp_max: gasTemp.get(d.datum).temp_max } : d));
+      const t = await vulTemperaturenAan(stroom, plek); stroom = t.dagen; fout = t.fout || fout; ontbreekt += t.ontbreekt;
+      regels.push(`Stroom: ${stroom.filter((d) => d.temp_gem !== null).length} dagen met temperatuur.`);
+    }
+    if (gas.length) await zetDataset('gas', controleer('gas', gas), staat.data.gas.bron);
+    if (stroom.length) await zetDataset('stroom', controleer('stroom', stroom), staat.data.stroom.bron);
+    toonBesteDrager();
+    if (ontbreekt) regels.push(`${ontbreekt} dagen zonder temperatuur${fout ? ` (${fout})` : ' (de laatste dagen komen er na een paar dagen bij)'}.`);
+    melding('melding-import', `Temperaturen opgehaald voor ${plek.naam} (Open-Meteo).\n${regels.join('\n')}`, fout ? 'let-op' : 'ok');
+  } catch (fout) {
+    melding('melding-import', `Temperaturen ophalen mislukt: ${fout.message}`, 'fout');
+  } finally {
+    knop.disabled = false;
+  }
+}
+
 function toonAdressen() {
   const meer = staat.adressen.length > 1;
   $('adres-balk').hidden = !meer;
   vulSelect($('kies-adres'), staat.adressen.map((a) => [a.id, a.naam]), staat.adres);
   $('inladen-adres').textContent = meer ? ` · ${adresNaam()}` : '';
+  toonTempStatus();
   if (meer) $('adressen-kaart').open = true;
   const lijst = $('adreslijst');
   lijst.replaceChildren();
@@ -242,6 +307,18 @@ function toonAdressen() {
       weg.addEventListener('click', () => verwijderAdres(a.id));
       li.append(weg);
     }
+    // fix-12: plaats voor het weer
+    const weer = el('div', null, 'weer-regel');
+    weer.append(el('span', `Weer: ${a.locatie ? a.locatie.naam : `${LOCATIE.naam} (standaard)`}`, 'muted'));
+    const plaats = el('input');
+    plaats.type = 'text'; plaats.maxLength = 60; plaats.placeholder = 'Plaats of postcode';
+    plaats.setAttribute('aria-label', `Plaats of postcode voor het weer bij ${a.naam}`);
+    const zoek = el('button', 'Plaats instellen', 'knop'); zoek.type = 'button';
+    const doe = () => zetLocatie(a.id, plaats.value);
+    zoek.addEventListener('click', doe);
+    plaats.addEventListener('keydown', (e) => { if (e.key === 'Enter') doe(); });
+    weer.append(plaats, zoek);
+    li.append(weer);
     lijst.append(li);
   }
 }
@@ -547,8 +624,9 @@ function teken() {
 async function metTemperaturen(dagen, regels) {
   if (!$('in-temperatuur').checked) return dagen;
   melding('melding-import', `${regels.join('\n')}\nTemperaturen ophalen…`);
-  const t = await vulTemperaturenAan(dagen);
-  if (t.aangevuld) regels.push(`   Temperaturen van ${t.aangevuld} dagen aangevuld (Open-Meteo, ${LOCATIE.naam}).`);
+  const plek = weerLocatie();
+  const t = await vulTemperaturenAan(dagen, plek);
+  if (t.aangevuld) regels.push(`   Temperaturen van ${t.aangevuld} dagen aangevuld (Open-Meteo, ${plek.naam}).`);
   if (t.ontbreekt) regels.push(`   ${t.ontbreekt} dagen nog zonder temperatuur${t.fout ? ` (${t.fout})` : ' (recente dagen komen er na een paar dagen bij)'}.`);
   return t.dagen;
 }
@@ -949,6 +1027,10 @@ function koppel() {
   // fix-10: adressen
   $('kies-adres').addEventListener('change', (e) => wisselAdres(e.target.value));
   $('knop-adres-toevoegen').addEventListener('click', voegAdresToe);
+  $('knop-temperaturen').addEventListener('click', () => {
+    // eslint-disable-next-line no-alert
+    if (window.confirm(`Alle temperaturen van "${adresNaam()}" opnieuw ophalen voor ${weerLocatie().naam}? De bestaande temperaturen van dit adres worden vervangen.`)) haalTemperaturenOpnieuw();
+  });
   $('in-nieuw-adres').addEventListener('keydown', (e) => { if (e.key === 'Enter') voegAdresToe(); });
 
   let wacht;

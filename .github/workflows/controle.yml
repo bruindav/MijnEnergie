@@ -1,3 +1,4 @@
+# fix-12: controleert ook of de geocoder van Open-Meteo een postcode vindt (ter info).
 # fix-9: controleert ook of de gasprijsbron bereikbaar is (alleen ter info, faalt nooit).
 # fix-2: snelle controle op elke pull request: JavaScript-syntax en Python-scripts compileren.
 name: Controle
@@ -24,3 +25,5 @@ jobs:
         run: python3 -m py_compile scripts/*.py
       - name: Gasprijsbron (ter info)
         run: python3 scripts/haal_dagprijzen.py /tmp/dagprijzen.json 10 --vergelijk || true
+      - name: Geocoder Open-Meteo (ter info)
+        run: curl -s -m 20 'https://geocoding-api.open-meteo.com/v1/search?name=3701&count=1&language=nl&format=json&countryCode=NL' | head -c 400 || true

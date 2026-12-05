@@ -18,6 +18,7 @@
 // gewone JSON die de gebruiker zelf bewaart. Zo zet je ook data over van lokaal naar Firebase.
 
 import { controleer, DRAGERS } from './drager.js';
+import { schoneLocatie } from './temperatuur.js'; // fix-12
 
 export const DATASETS = Object.values(DRAGERS).map((d) => d.dataset);
 
@@ -47,7 +48,8 @@ export function schoneAdressen(lijst) {
   for (const a of Array.isArray(lijst) ? lijst : []) {
     if (!a || !ADRES_ID_RE.test(String(a.id)) || gezien.has(a.id)) continue;
     const naam = schoneNaam(a.naam) || (a.id === HOOFDADRES ? 'Mijn adres' : 'Adres');
-    uit.push({ id: a.id, naam });
+    const locatie = schoneLocatie(a.locatie); // fix-12: plek voor het weer, optioneel
+    uit.push(locatie ? { id: a.id, naam, locatie } : { id: a.id, naam });
     gezien.add(a.id);
   }
   if (!gezien.has(HOOFDADRES)) uit.unshift({ ...STANDAARD_ADRESSEN[0] });
