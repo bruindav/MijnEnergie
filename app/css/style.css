@@ -183,12 +183,22 @@ h1 .logo { width: 1.15em; height: 1.15em; vertical-align: -0.18em; margin-right:
 /* fix-10: adressen */
 .adresbalk { margin: 12px 0 0; }
 .adresbalk select { font: inherit; font-weight: 600; padding: 6px 8px; border: 1px solid var(--rand); border-radius: 8px; background: var(--panel); color: var(--tekst); }
-.adreslijst { list-style: none; padding: 0; margin: 10px 0; display: flex; flex-direction: column; gap: 8px; }
-.adreslijst li { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.adreslijst input, #in-nieuw-adres { font: inherit; padding: 6px 8px; border: 1px solid var(--rand); border-radius: 8px; background: var(--panel); color: var(--tekst); min-width: 14em; }
-.adreslijst .gekozen-label { font-size: 0.8rem; color: var(--accent); }
 .adres-naam { font-weight: 400; color: var(--tekst-2); }
-/* fix-12: weerregel per adres */
-.adreslijst li { padding-bottom: 8px; border-bottom: 1px solid var(--rand); }
-.weer-regel { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.weer-regel input { min-width: 10em; }
+/* fix-13: adressenblok: compacte lijst met wijzigpaneel */
+.adreslijst { list-style: none; padding: 0; margin: 12px 0; border: 1px solid var(--rand); border-radius: 8px; }
+.adreslijst li.adres { padding: 10px 12px; border-top: 1px solid var(--rand); }
+.adreslijst li.adres:first-child { border-top: 0; }
+.adreslijst li.gekozen { box-shadow: inset 3px 0 0 var(--accent); }
+.adres-kop { display: flex; align-items: center; gap: 10px; }
+.adres-tekst { flex: 1; min-width: 0; }
+.adres-titel { font-weight: 600; overflow-wrap: anywhere; }
+.adres-knoppen { display: flex; gap: 6px; flex-shrink: 0; }
+.adres-knoppen .knop { padding: 6px 10px; font-size: 0.85rem; }
+.badge { margin-left: 8px; font-size: 0.72rem; font-weight: 600; color: var(--accent); border: 1px solid currentColor; border-radius: 999px; padding: 1px 7px; vertical-align: 2px; }
+.klein { font-size: 0.82rem; margin: 2px 0 0; }
+.adres-form { display: grid; gap: 10px; margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--rand); max-width: 480px; }
+#adres-nieuw { border: 1px solid var(--rand); border-radius: 8px; padding: 12px; margin-top: 0; }
+.adres-form label { display: grid; gap: 4px; font-size: 0.85rem; color: var(--tekst-2); }
+.adres-form input { font: inherit; font-size: 1rem; padding: 8px 10px; border: 1px solid var(--rand); border-radius: 8px; background: var(--panel); color: var(--tekst); width: 100%; }
+.adres-form .bar { margin: 0; }
+.adres-form .rechts { margin-left: auto; }

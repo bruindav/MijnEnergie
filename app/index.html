@@ -238,14 +238,20 @@
 
   <!-- ===================== Gegevens ===================== -->
   <section id="paneel-gegevens" role="tabpanel" aria-labelledby="tab-gegevens" hidden>
+    <!-- fix-13: adressenblok opnieuw ingedeeld: compacte lijst, wijzigen per adres in een eigen paneel. -->
     <details class="card fold" id="adressen-kaart">
       <summary><h2>Adressen</h2></summary>
-      <p class="muted">Houd ook het verbruik van een ander adres bij, bijvoorbeeld van een familielid. Elk adres heeft eigen gegevens. Inladen, backup en wissen gelden steeds voor het adres dat bovenin gekozen is. Per adres stel je de plaats in voor het weer (temperatuur en graaddagen); zonder plaats geldt De Bilt.</p>
+      <p class="muted">Elk adres heeft eigen gegevens en een eigen plaats voor het weer. Inladen, backup en wissen gelden voor het gekozen adres.</p>
       <ul class="adreslijst" id="adreslijst"></ul>
-      <div class="bar">
-        <input type="text" id="in-nieuw-adres" maxlength="60" placeholder="Naam, bijv. Mama of Dorpsstraat 1" aria-label="Naam van het nieuwe adres">
-        <button type="button" class="knop" id="knop-adres-toevoegen">Adres toevoegen</button>
-      </div>
+      <button type="button" class="knop" id="knop-adres-nieuw" aria-expanded="false" aria-controls="adres-nieuw">+ Adres toevoegen</button>
+      <form class="adres-form" id="adres-nieuw" hidden>
+        <label>Naam <input type="text" id="in-nieuw-adres" maxlength="60" placeholder="bijv. Dorpsstraat 1" required></label>
+        <label>Plaats voor het weer <input type="text" id="in-nieuw-plaats" maxlength="60" placeholder="plaats of postcode (mag later)"></label>
+        <div class="bar">
+          <button type="submit" class="knop primair">Toevoegen</button>
+          <button type="button" class="knop" id="knop-adres-nieuw-annuleer">Annuleren</button>
+        </div>
+      </form>
       <p class="melding" id="melding-adres" role="status" aria-live="polite"></p>
     </details>
 

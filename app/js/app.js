@@ -1,3 +1,4 @@
+// fix-13: adressenblok compacter; temperaturen tot gisteren uit het archief, recente dagen uit de verwachting.
 // fix-12: weerlocatie per adres; temperaturen opnieuw ophalen.
 // fix-10: meerdere adressen; elk adres heeft eigen gegevens.
 // fix-9: tabblad Gasprijs (actuele dagprijs, gemiddelde prijzen, voordeel t.o.v. vast).
@@ -10,7 +11,7 @@
 // Veiligheid: gebruikersdata komt alleen via textContent / d3 .text() op de pagina, nooit via innerHTML.
 /* global d3 */
 import { leesCsv, dekking, kaleRijen } from './data.js';
-import { DRAGERS, controleer, naarWeergave } from './drager.js';
+import { DRAGERS, controleer, naarWeergave, snoei } from './drager.js';
 import { standenNaarDagen } from './meterstanden.js';
 import { leesImportBestand, voegSamen } from './import.js';
 import { vulTemperaturenAan, LOCATIE, zoekLocatie } from './temperatuur.js';
@@ -280,47 +281,68 @@ async function haalTemperaturenOpnieuw() {
   }
 }
 
+let adresInBewerking = null; // fix-13: id van het adres waarvan het wijzigpaneel open staat
+
 function toonAdressen() {
   const meer = staat.adressen.length > 1;
   $('adres-balk').hidden = !meer;
   vulSelect($('kies-adres'), staat.adressen.map((a) => [a.id, a.naam]), staat.adres);
   $('inladen-adres').textContent = meer ? ` · ${adresNaam()}` : '';
-  toonTempStatus();
   if (meer) $('adressen-kaart').open = true;
+  toonTempStatus();
   const lijst = $('adreslijst');
   lijst.replaceChildren();
   for (const a of staat.adressen) {
-    const li = el('li');
-    const invoer = el('input');
-    invoer.type = 'text'; invoer.maxLength = 60; invoer.value = a.naam;
-    invoer.setAttribute('aria-label', `Naam van adres ${a.naam}`);
-    invoer.addEventListener('change', () => hernoemAdres(a.id, invoer.value));
-    li.append(invoer);
-    if (a.id === staat.adres) li.append(el('span', 'gekozen', 'gekozen-label'));
-    else {
+    const gekozen = a.id === staat.adres;
+    const li = el('li', null, `adres${gekozen ? ' gekozen' : ''}`);
+    const kop = el('div', null, 'adres-kop');
+    const tekst = el('div', null, 'adres-tekst');
+    const naam = el('div', a.naam, 'adres-titel');
+    if (gekozen) naam.append(el('span', 'gekozen', 'badge'));
+    tekst.append(naam, el('div', `Weer: ${a.locatie ? a.locatie.naam : `${LOCATIE.naam} (standaard)`}`, 'muted klein'));
+    const knoppen = el('div', null, 'adres-knoppen');
+    if (!gekozen) {
       const kies = el('button', 'Kiezen', 'knop'); kies.type = 'button';
       kies.addEventListener('click', () => wisselAdres(a.id));
-      li.append(kies);
+      knoppen.append(kies);
     }
-    if (a.id !== HOOFDADRES) {
-      const weg = el('button', 'Verwijderen', 'knop gevaar'); weg.type = 'button';
-      weg.addEventListener('click', () => verwijderAdres(a.id));
-      li.append(weg);
-    }
-    // fix-12: plaats voor het weer
-    const weer = el('div', null, 'weer-regel');
-    weer.append(el('span', `Weer: ${a.locatie ? a.locatie.naam : `${LOCATIE.naam} (standaard)`}`, 'muted'));
-    const plaats = el('input');
-    plaats.type = 'text'; plaats.maxLength = 60; plaats.placeholder = 'Plaats of postcode';
-    plaats.setAttribute('aria-label', `Plaats of postcode voor het weer bij ${a.naam}`);
-    const zoek = el('button', 'Plaats instellen', 'knop'); zoek.type = 'button';
-    const doe = () => zetLocatie(a.id, plaats.value);
-    zoek.addEventListener('click', doe);
-    plaats.addEventListener('keydown', (e) => { if (e.key === 'Enter') doe(); });
-    weer.append(plaats, zoek);
-    li.append(weer);
+    const wijzig = el('button', adresInBewerking === a.id ? 'Sluiten' : 'Wijzigen', 'knop'); wijzig.type = 'button';
+    wijzig.setAttribute('aria-expanded', String(adresInBewerking === a.id));
+    wijzig.addEventListener('click', () => { adresInBewerking = adresInBewerking === a.id ? null : a.id; toonAdressen(); });
+    knoppen.append(wijzig);
+    kop.append(tekst, knoppen);
+    li.append(kop);
+    if (adresInBewerking === a.id) li.append(wijzigPaneel(a));
     lijst.append(li);
   }
+}
+
+function wijzigPaneel(a) {
+  const form = el('form', null, 'adres-form');
+  const veld = (label, waarde, plaatshouder) => {
+    const l = el('label', label);
+    const i = el('input'); i.type = 'text'; i.maxLength = 60; i.value = waarde; i.placeholder = plaatshouder;
+    l.append(i); form.append(l); return i;
+  };
+  const naam = veld('Naam', a.naam, '');
+  const plaats = veld('Plaats voor het weer', '', a.locatie ? `nu: ${a.locatie.naam}` : `nu: ${LOCATIE.naam} (standaard)`);
+  const bar = el('div', null, 'bar');
+  const opslaan = el('button', 'Opslaan', 'knop primair'); opslaan.type = 'submit';
+  bar.append(opslaan);
+  if (a.id !== HOOFDADRES) {
+    const weg = el('button', 'Adres verwijderen', 'knop gevaar rechts'); weg.type = 'button';
+    weg.addEventListener('click', () => verwijderAdres(a.id));
+    bar.append(weg);
+  }
+  form.append(bar);
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    if (schoneNaam(naam.value) && schoneNaam(naam.value) !== a.naam) await hernoemAdres(a.id, naam.value);
+    if (plaats.value.trim()) await zetLocatie(a.id, plaats.value);
+    adresInBewerking = null;
+    toonAdressen();
+  });
+  return form;
 }
 
 async function hernoemAdres(id, naam) {
@@ -334,6 +356,13 @@ async function hernoemAdres(id, naam) {
   } catch (fout) { melding('melding-adres', `Opslaan mislukt: ${fout.message}`, 'fout'); }
 }
 
+function toonNieuwForm(open) {
+  $('adres-nieuw').hidden = !open;
+  $('knop-adres-nieuw').hidden = open;
+  $('knop-adres-nieuw').setAttribute('aria-expanded', String(open));
+  if (open) $('in-nieuw-adres').focus();
+}
+
 async function voegAdresToe() {
   const naam = schoneNaam($('in-nieuw-adres').value);
   if (!naam) { melding('melding-adres', 'Geef het adres eerst een naam.', 'let-op'); return; }
@@ -343,8 +372,12 @@ async function voegAdresToe() {
     staat.adressen = [...staat.adressen, nieuw];
     await opslag.bewaarAdressen(staat.adressen);
     $('in-nieuw-adres').value = '';
+    const plaats = $('in-nieuw-plaats').value.trim();
+    $('in-nieuw-plaats').value = '';
+    toonNieuwForm(false);
     await wisselAdres(nieuw.id);
-    melding('melding-adres', `Adres "${naam}" toegevoegd en gekozen. Lees hieronder de gegevens voor dit adres in.`, 'ok');
+    if (plaats) await zetLocatie(nieuw.id, plaats);
+    melding('melding-adres', `Adres "${naam}" toegevoegd en gekozen${plaats ? ` (weer: ${weerLocatie(nieuw.id).naam})` : ''}. Lees hieronder de gegevens voor dit adres in.`, 'ok');
   } catch (fout) { melding('melding-adres', `Toevoegen mislukt: ${fout.message}`, 'fout'); }
 }
 
@@ -384,7 +417,7 @@ async function laadDatasets() {
     const ds = opgeslagen[d.dataset];
     let rijen = [];
     if (ds?.rijen?.length) {
-      try { rijen = controleer(d.naam, ds.rijen); } catch { rijen = []; /* beschadigde opslag: leeg */ }
+      try { rijen = snoei(d.naam, controleer(d.naam, ds.rijen)).rijen; } catch { rijen = []; /* beschadigde opslag: leeg */ }
     }
     staat.data[d.naam] = { rijen, bron: ds?.bron ?? null, bijgewerkt: ds?.bijgewerkt ?? null };
   }
@@ -909,6 +942,9 @@ function koppel() {
         const s2 = voegSamen(s1.dagen, gasDagen.aanvullen, { alleenAanvullen: true });
         gas = s2.dagen;
         regels.push(`Gas: ${s1.toegevoegd + s2.toegevoegd} nieuwe dagen, ${s1.vervangen} bijgewerkt${s1.behouden ? `, ${s1.behouden} behouden omdat de nieuwe 0 m³ gaven` : ''}${s2.behouden ? `, ${s2.behouden} dagen uit meterstanden overgeslagen omdat er al uurdata was` : ''}.`);
+        const sg = snoei('gas', controleer('gas', gas)); // fix-13
+        gas = sg.rijen;
+        if (sg.toekomst || sg.leegVooraf) regels.push(`   Weggelaten: ${[sg.toekomst ? `${sg.toekomst} dagen in de toekomst` : '', sg.leegVooraf ? `${sg.leegVooraf} lege dagen vóór het eerste verbruik` : ''].filter(Boolean).join(' en ')}.`);
         gas = await metTemperaturen(gas, regels);
         await zetDataset('gas', controleer('gas', gas), nieuweBron('gas', namen.gas, vervangGas));
         teTonen = 'gas';
@@ -916,7 +952,9 @@ function koppel() {
       if (stroomNieuw.length) {
         let stroom = vervang ? [] : staat.data.stroom.rijen;
         const s3 = voegSamen(stroom, stroomNieuw);
-        stroom = s3.dagen;
+        const ss = snoei('stroom', controleer('stroom', s3.dagen)); // fix-13
+        stroom = ss.rijen;
+        if (ss.toekomst || ss.leegVooraf) regels.push(`   Stroom weggelaten: ${[ss.toekomst ? `${ss.toekomst} dagen in de toekomst` : '', ss.leegVooraf ? `${ss.leegVooraf} lege dagen vóór het eerste verbruik` : ''].filter(Boolean).join(' en ')}.`);
         regels.push(`Stroom: ${s3.toegevoegd} nieuwe dagen, ${s3.vervangen} bijgewerkt.`);
         // Temperaturen eerst overnemen van de gasdagen, de rest via Open-Meteo.
         const gasTemp = new Map(staat.data.gas.rijen.filter((g) => g.temp_gem !== null).map((g) => [g.datum, g]));
@@ -1026,12 +1064,13 @@ function koppel() {
 
   // fix-10: adressen
   $('kies-adres').addEventListener('change', (e) => wisselAdres(e.target.value));
-  $('knop-adres-toevoegen').addEventListener('click', voegAdresToe);
+  $('knop-adres-nieuw').addEventListener('click', () => toonNieuwForm(true));
+  $('knop-adres-nieuw-annuleer').addEventListener('click', () => toonNieuwForm(false));
+  $('adres-nieuw').addEventListener('submit', (e) => { e.preventDefault(); voegAdresToe(); });
   $('knop-temperaturen').addEventListener('click', () => {
     // eslint-disable-next-line no-alert
     if (window.confirm(`Alle temperaturen van "${adresNaam()}" opnieuw ophalen voor ${weerLocatie().naam}? De bestaande temperaturen van dit adres worden vervangen.`)) haalTemperaturenOpnieuw();
   });
-  $('in-nieuw-adres').addEventListener('keydown', (e) => { if (e.key === 'Enter') voegAdresToe(); });
 
   let wacht;
   const alles = () => { teken(); tekenGasprijs(); };
