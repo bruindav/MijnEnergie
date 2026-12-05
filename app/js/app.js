@@ -1,3 +1,4 @@
+// fix-10: meerdere adressen; elk adres heeft eigen gegevens.
 // fix-9: tabblad Gasprijs (actuele dagprijs, gemiddelde prijzen, voordeel t.o.v. vast).
 // fix-1: koppelt gegevens, berekeningen en grafieken aan de pagina.
 // fix-6: stroom als tweede energiedrager; meterstanden importeren; alle datasets in opslag en backup.
@@ -15,7 +16,7 @@ import { vulTemperaturenAan, LOCATIE } from './temperatuur.js';
 import { perPeriode, kerncijfers, standaardKernjaar, maandOverJaren, volleJaren, MIN_DAGEN_MAAND } from './bereken.js';
 import { periodeGrafiek, maandLijnen, spreiding, jaarKleur, fmt, zetDrager, prijsLijnen, voordeelStaven, fmtM3Prijs, periodeLabel } from './grafieken.js';
 import { laadTarieven, laadDagprijzen, prijsPerPeriode, ebTarief, STANDAARD_OPSLAG, BTW } from './gasprijs.js';
-import { LokaleOpslag, exporteerBackup, leesBackup } from './opslag.js';
+import { LokaleOpslag, exporteerBackup, leesBackup, HOOFDADRES, schoneNaam, nieuwAdresId } from './opslag.js';
 import { firebaseConfig } from './firebase-config.js';
 
 const MAANDEN = ['januari', 'februari', 'maart', 'april', 'mei', 'juni', 'juli', 'augustus', 'september', 'oktober', 'november', 'december'];
@@ -35,6 +36,8 @@ const staat = {
   maand: null,
   jaarSpreiding: null,
   kernJaar: null,
+  adressen: [], // fix-10: [{id, naam}]
+  adres: HOOFDADRES,
 };
 
 // ---------- hulpjes ----------
@@ -168,6 +171,7 @@ function toonStatus() {
   status.replaceChildren();
   const rij = (k, v) => { status.append(el('dt', k), el('dd', v)); };
   rij('Opslag', opslag.naam);
+  if (staat.adressen.length > 1) rij('Adres', adresNaam());
   if (opslag.soort === 'firebase') rij('Gebruikers-ID', opslag.uid);
   toonInlog();
   for (const d of Object.values(DRAGERS)) {
@@ -202,7 +206,102 @@ function toonInlog() {
     : 'Je gegevens staan in een lokale database in deze browser op dit apparaat. Er gaat niets naar een server. Maak af en toe een backup: als je de browsergegevens wist, ben je ze anders kwijt.';
 }
 
+// ---------- adressen (fix-10) ----------
+const ADRES_SLEUTEL = 'mijnenergie.adres'; // laatst gekozen adres per opslagsoort (alleen een id)
+function onthoudAdres(id) {
+  try { localStorage.setItem(`${ADRES_SLEUTEL}.${opslag.soort}`, id); } catch { /* niet erg */ }
+}
+function vorigAdres() {
+  try { return localStorage.getItem(`${ADRES_SLEUTEL}.${opslag.soort}`); } catch { return null; }
+}
+const adresNaam = (id = staat.adres) => staat.adressen.find((a) => a.id === id)?.naam || 'Mijn adres';
+
+function toonAdressen() {
+  const meer = staat.adressen.length > 1;
+  $('adres-balk').hidden = !meer;
+  vulSelect($('kies-adres'), staat.adressen.map((a) => [a.id, a.naam]), staat.adres);
+  $('inladen-adres').textContent = meer ? ` · ${adresNaam()}` : '';
+  if (meer) $('adressen-kaart').open = true;
+  const lijst = $('adreslijst');
+  lijst.replaceChildren();
+  for (const a of staat.adressen) {
+    const li = el('li');
+    const invoer = el('input');
+    invoer.type = 'text'; invoer.maxLength = 60; invoer.value = a.naam;
+    invoer.setAttribute('aria-label', `Naam van adres ${a.naam}`);
+    invoer.addEventListener('change', () => hernoemAdres(a.id, invoer.value));
+    li.append(invoer);
+    if (a.id === staat.adres) li.append(el('span', 'gekozen', 'gekozen-label'));
+    else {
+      const kies = el('button', 'Kiezen', 'knop'); kies.type = 'button';
+      kies.addEventListener('click', () => wisselAdres(a.id));
+      li.append(kies);
+    }
+    if (a.id !== HOOFDADRES) {
+      const weg = el('button', 'Verwijderen', 'knop gevaar'); weg.type = 'button';
+      weg.addEventListener('click', () => verwijderAdres(a.id));
+      li.append(weg);
+    }
+    lijst.append(li);
+  }
+}
+
+async function hernoemAdres(id, naam) {
+  const schoon = schoneNaam(naam);
+  if (!schoon) { toonAdressen(); return; }
+  try {
+    staat.adressen = staat.adressen.map((a) => (a.id === id ? { ...a, naam: schoon } : a));
+    await opslag.bewaarAdressen(staat.adressen);
+    toonAdressen();
+    melding('melding-adres', `Naam opgeslagen: ${schoon}.`, 'ok');
+  } catch (fout) { melding('melding-adres', `Opslaan mislukt: ${fout.message}`, 'fout'); }
+}
+
+async function voegAdresToe() {
+  const naam = schoneNaam($('in-nieuw-adres').value);
+  if (!naam) { melding('melding-adres', 'Geef het adres eerst een naam.', 'let-op'); return; }
+  if (staat.adressen.length >= 20) { melding('melding-adres', 'Je kunt maximaal 20 adressen hebben.', 'let-op'); return; }
+  try {
+    const nieuw = { id: nieuwAdresId(), naam };
+    staat.adressen = [...staat.adressen, nieuw];
+    await opslag.bewaarAdressen(staat.adressen);
+    $('in-nieuw-adres').value = '';
+    await wisselAdres(nieuw.id);
+    melding('melding-adres', `Adres "${naam}" toegevoegd en gekozen. Lees hieronder de gegevens voor dit adres in.`, 'ok');
+  } catch (fout) { melding('melding-adres', `Toevoegen mislukt: ${fout.message}`, 'fout'); }
+}
+
+async function verwijderAdres(id) {
+  const naam = adresNaam(id);
+  // eslint-disable-next-line no-alert
+  if (!window.confirm(`Adres "${naam}" en al zijn gegevens verwijderen? Dit kan niet ongedaan worden gemaakt. Maak eerst een backup als je ze wilt bewaren.`)) return;
+  try {
+    await opslag.verwijderAdres(id);
+    staat.adressen = staat.adressen.filter((a) => a.id !== id);
+    if (staat.adres === id) await wisselAdres(HOOFDADRES); else toonAdressen();
+    melding('melding-adres', `Adres "${naam}" is verwijderd.`, 'ok');
+  } catch (fout) { melding('melding-adres', `Verwijderen mislukt: ${fout.message}`, 'fout'); }
+}
+
+async function wisselAdres(id) {
+  melding('melding-import', ''); melding('melding-opslag', '');
+  staat.adres = id;
+  opslag.kiesAdres(id);
+  onthoudAdres(id);
+  await laadDatasets();
+  toonAdressen();
+}
+
 async function laadUitOpslag() {
+  staat.adressen = await opslag.adressen();
+  const vorig = vorigAdres();
+  staat.adres = staat.adressen.some((a) => a.id === vorig) ? vorig : HOOFDADRES;
+  opslag.kiesAdres(staat.adres);
+  await laadDatasets();
+  toonAdressen();
+}
+
+async function laadDatasets() {
   const opgeslagen = (await opslag.laad()) || {};
   for (const d of Object.values(DRAGERS)) {
     const ds = opgeslagen[d.dataset];
@@ -744,10 +843,11 @@ function koppel() {
 
   $('knop-backup').addEventListener('click', async () => {
     if (!heeftData('gas') && !heeftData('stroom')) { melding('melding-opslag', 'Er zijn nog geen gegevens om te bewaren.', 'let-op'); return; }
-    const blob = await exporteerBackup(opslag);
+    const blob = await exporteerBackup(opslag, adresNaam());
     const a = el('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `mijnenergie-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    const deel = staat.adressen.length > 1 ? `-${adresNaam().toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 30)}` : '';
+    a.download = `mijnenergie-backup${deel}-${new Date().toISOString().slice(0, 10)}.json`;
     document.body.append(a); a.click(); a.remove();
     setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     melding('melding-opslag', 'Backup gedownload. Bewaar het bestand op een veilige plek.', 'ok');
@@ -762,7 +862,9 @@ function koppel() {
       const wanneer = backup.gemaakt ? ` van ${new Date(backup.gemaakt).toLocaleString('nl-NL')}` : '';
       const inhoud = Object.entries(backup.aantallen).map(([d, n]) => `${n} dagen ${d}`).join(' en ');
       // eslint-disable-next-line no-alert
-      if ((heeftData('gas') || heeftData('stroom')) && !window.confirm(`Backup${wanneer} met ${inhoud} terugzetten? De gegevens die in de backup staan vervangen je huidige gegevens.`)) return;
+      const vanAdres = backup.adres ? ` (adres "${backup.adres}")` : '';
+      const naarAdres = staat.adressen.length > 1 ? ` bij "${adresNaam()}"` : '';
+      if ((heeftData('gas') || heeftData('stroom')) && !window.confirm(`Backup${wanneer}${vanAdres} met ${inhoud} terugzetten${naarAdres}? De gegevens die in de backup staan vervangen de huidige gegevens van dit adres.`)) return;
       for (const d of Object.values(DRAGERS)) {
         const ds = backup.datasets[d.dataset];
         if (ds) await zetDataset(d.naam, ds.rijen, ds.bron);
@@ -776,11 +878,12 @@ function koppel() {
 
   $('knop-wis').addEventListener('click', async () => {
     // eslint-disable-next-line no-alert
-    if (!window.confirm(opslag.soort === 'firebase' ? 'Alle gegevens in je cloudopslag wissen? Dit kan niet ongedaan worden gemaakt. Maak eerst een backup als je ze wilt bewaren.' : 'Alle gegevens in deze browser wissen? Dit kan niet ongedaan worden gemaakt. Maak eerst een backup als je ze wilt bewaren.')) return;
+    const waar = opslag.soort === 'firebase' ? 'in je cloudopslag' : 'in deze browser';
+    if (!window.confirm(`Alle gegevens van "${adresNaam()}" ${waar} wissen? Dit kan niet ongedaan worden gemaakt. Maak eerst een backup als je ze wilt bewaren.`)) return;
     await opslag.wis();
     for (const d of Object.keys(staat.data)) staat.data[d] = { rijen: [], bron: null, bijgewerkt: null };
     toonBesteDrager();
-    melding('melding-opslag', 'Alle gegevens zijn gewist.', 'ok');
+    melding('melding-opslag', `De gegevens van "${adresNaam()}" zijn gewist.`, 'ok');
   });
 
   $('knop-inloggen').addEventListener('click', async () => {
@@ -794,20 +897,45 @@ function koppel() {
     melding('melding-opslag', 'Uitgelogd. Je ziet nu de lokale gegevens van deze browser.', 'ok');
   });
   $('knop-lokaal-naar-cloud').addEventListener('click', async () => {
-    const lokaleData = (await lokaal.laad()) || {};
-    const sets = Object.values(DRAGERS).filter((d) => lokaleData[d.dataset]?.rijen?.length);
-    if (!sets.length) { melding('melding-opslag', 'Er staan geen lokale gegevens in deze browser.', 'let-op'); return; }
-    const inhoud = sets.map((d) => `${lokaleData[d.dataset].rijen.length} dagen ${d.naam}`).join(' en ');
+    // fix-10: kopieert alle lokale adressen met hun gegevens; adressen met hetzelfde id worden vervangen.
+    const lokaleAdressen = await lokaal.adressen();
+    const kopie = [];
+    for (const a of lokaleAdressen) {
+      lokaal.kiesAdres(a.id);
+      const data = (await lokaal.laad()) || {};
+      const sets = Object.values(DRAGERS).filter((d) => data[d.dataset]?.rijen?.length);
+      if (sets.length) kopie.push({ adres: a, data, sets });
+    }
+    lokaal.kiesAdres(HOOFDADRES);
+    if (!kopie.length) { melding('melding-opslag', 'Er staan geen lokale gegevens in deze browser.', 'let-op'); return; }
+    const inhoud = kopie.map((k) => `${k.adres.naam}: ${k.sets.map((d) => `${k.data[d.dataset].rijen.length} dagen ${d.naam}`).join(' en ')}`).join('; ');
     // eslint-disable-next-line no-alert
-    if ((heeftData('gas') || heeftData('stroom')) && !window.confirm(`De lokale gegevens (${inhoud}) vervangen die in de cloud. Doorgaan?`)) return;
+    if (!window.confirm(`De lokale gegevens (${inhoud}) naar de cloud kopiëren? Ze vervangen de cloudgegevens van dezelfde adressen.`)) return;
+    const terug = staat.adres;
     try {
-      for (const d of sets) await zetDataset(d.naam, controleer(d.naam, lokaleData[d.dataset].rijen), lokaleData[d.dataset].bron || 'lokaal');
-      toonBesteDrager();
+      const lijst = [...staat.adressen];
+      for (const k of kopie) if (!lijst.some((a) => a.id === k.adres.id)) lijst.push(k.adres);
+      await opslag.bewaarAdressen(lijst);
+      for (const k of kopie) {
+        opslag.kiesAdres(k.adres.id);
+        for (const d of k.sets) {
+          await opslag.bewaar(d.dataset, { bron: k.data[d.dataset].bron || 'lokaal', rijen: controleer(d.naam, k.data[d.dataset].rijen) });
+        }
+      }
+      opslag.kiesAdres(terug);
+      staat.adressen = await opslag.adressen();
+      await wisselAdres(terug);
       melding('melding-opslag', `Naar de cloud gekopieerd: ${inhoud}.`, 'ok');
     } catch (fout) {
+      opslag.kiesAdres(terug);
       melding('melding-opslag', `Kopiëren mislukt: ${fout.message}`, 'fout');
     }
   });
+
+  // fix-10: adressen
+  $('kies-adres').addEventListener('change', (e) => wisselAdres(e.target.value));
+  $('knop-adres-toevoegen').addEventListener('click', voegAdresToe);
+  $('in-nieuw-adres').addEventListener('keydown', (e) => { if (e.key === 'Enter') voegAdresToe(); });
 
   let wacht;
   const alles = () => { teken(); tekenGasprijs(); };

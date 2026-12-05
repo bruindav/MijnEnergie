@@ -1,3 +1,7 @@
+// fix-10: meerdere adressen. Het eerste adres ("hoofd") gebruikt de bestaande plek hieronder;
+//         elk ander adres staat onder gebruikers/{uid}/adressen/{adresId} met dezelfde indeling.
+//         De adreslijst staat in gebruikers/{uid}/instellingen/adressen { lijst: [{id, naam}] }.
+//         De Firestore-regels hoeven niet te veranderen: alles valt onder gebruikers/{uid}.
 // fix-6: meerdere datasets; meta per dataset onder 'datasets'.
 // fix-2: cloudopslag in de eigen Firebase van de eigenaar (Firestore + inloggen met Google).
 // Wordt alleen geladen als firebase-config.js een configuratie bevat.
@@ -6,7 +10,7 @@
 //   gebruikers/{uid}/{dataset}/{jaar}   { rijen: [ {datum, ...}, ... ] }   (dataset = gas_dagen of stroom_dagen)
 // Per jaar één document, zodat een document ruim onder de 1 MB-grens van Firestore blijft.
 
-import { DATASETS } from './opslag.js';
+import { DATASETS, HOOFDADRES, schoneAdressen } from './opslag.js';
 
 let sdk = null;
 let auth = null;
@@ -44,6 +48,34 @@ export class FirebaseOpslag {
     this.soort = 'firebase';
     this.uid = gebruiker.uid;
     this.naam = `Cloud (Firebase), ingelogd als ${gebruiker.email || 'onbekend'}`;
+    this.adres = HOOFDADRES;
+  }
+
+  kiesAdres(id) {
+    if (!/^[a-z0-9]{1,20}$/.test(String(id))) throw new Error('Ongeldig adres.');
+    this.adres = id;
+  }
+
+  /** Padstukken van het meta-document van een adres. */
+  basis(adres = this.adres) {
+    return adres === HOOFDADRES ? ['gebruikers', this.uid] : ['gebruikers', this.uid, 'adressen', adres];
+  }
+
+  async adressen() {
+    const d = await sdk.getDoc(sdk.doc(db, 'gebruikers', this.uid, 'instellingen', 'adressen'));
+    return schoneAdressen(d.exists() ? d.data().lijst : null);
+  }
+
+  async bewaarAdressen(lijst) {
+    await sdk.setDoc(sdk.doc(db, 'gebruikers', this.uid, 'instellingen', 'adressen'), { lijst: schoneAdressen(lijst) });
+  }
+
+  async verwijderAdres(id) {
+    if (id === HOOFDADRES) throw new Error('Het eerste adres kan niet weg.');
+    const vorig = this.adres;
+    this.kiesAdres(id);
+    try { await this.wis(); } finally { this.adres = vorig; }
+    await this.bewaarAdressen((await this.adressen()).filter((a) => a.id !== id));
   }
 
   meta(gegevens) {
@@ -54,13 +86,13 @@ export class FirebaseOpslag {
   }
 
   async laad() {
-    const metaDoc = await sdk.getDoc(sdk.doc(db, 'gebruikers', this.uid));
+    const metaDoc = await sdk.getDoc(sdk.doc(db, ...this.basis()));
     if (!metaDoc.exists()) return null;
     const meta = this.meta(metaDoc.data());
     const uit = {};
     for (const naam of DATASETS) {
       if (!meta[naam]) continue;
-      const docs = await sdk.getDocs(sdk.collection(db, 'gebruikers', this.uid, naam));
+      const docs = await sdk.getDocs(sdk.collection(db, ...this.basis(), naam));
       const rijen = [];
       docs.forEach((d) => { const r = d.data().rijen; if (Array.isArray(r)) rijen.push(...r); });
       rijen.sort((a, b) => String(a.datum).localeCompare(String(b.datum)));
@@ -77,17 +109,17 @@ export class FirebaseOpslag {
       if (!perJaar.has(jaar)) perJaar.set(jaar, []);
       perJaar.get(jaar).push(r);
     }
-    const metaRef = sdk.doc(db, 'gebruikers', this.uid);
+    const metaRef = sdk.doc(db, ...this.basis());
     const vorige = await sdk.getDoc(metaRef);
     const meta = vorige.exists() ? this.meta(vorige.data()) : {};
     const oudeJaren = meta[dataset] && Array.isArray(meta[dataset].jaren) ? meta[dataset].jaren.map(String) : [];
 
     const batch = sdk.writeBatch(db);
     for (const [jaar, rijen] of perJaar) {
-      batch.set(sdk.doc(db, 'gebruikers', this.uid, dataset, jaar), { rijen });
+      batch.set(sdk.doc(db, ...this.basis(), dataset, jaar), { rijen });
     }
     for (const jaar of oudeJaren) {
-      if (!perJaar.has(jaar)) batch.delete(sdk.doc(db, 'gebruikers', this.uid, dataset, jaar));
+      if (!perJaar.has(jaar)) batch.delete(sdk.doc(db, ...this.basis(), dataset, jaar));
     }
     meta[dataset] = { bron: String(data.bron || '').slice(0, 200), bijgewerkt: new Date().toISOString(), jaren: [...perJaar.keys()] };
     batch.set(metaRef, { datasets: meta });
@@ -97,10 +129,10 @@ export class FirebaseOpslag {
   async wis() {
     const batch = sdk.writeBatch(db);
     for (const naam of DATASETS) {
-      const docs = await sdk.getDocs(sdk.collection(db, 'gebruikers', this.uid, naam));
+      const docs = await sdk.getDocs(sdk.collection(db, ...this.basis(), naam));
       docs.forEach((d) => batch.delete(d.ref));
     }
-    batch.delete(sdk.doc(db, 'gebruikers', this.uid));
+    batch.delete(sdk.doc(db, ...this.basis()));
     await batch.commit();
   }
 }
