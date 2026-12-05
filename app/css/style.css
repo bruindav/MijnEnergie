@@ -168,6 +168,8 @@ h1 .logo { width: 1.15em; height: 1.15em; vertical-align: -0.18em; margin-right:
 @media (max-width: 700px) { .actueel { grid-template-columns: 1fr; } }
 .actueel .big { font-size: 2.2rem; font-weight: 600; font-variant-numeric: tabular-nums; }
 .actueel a { color: var(--accent); }
+/* fix-11: totaalprijs onder de kale prijs */
+.actueel-totaal { font-size: 1.05rem; font-weight: 600; color: var(--tekst-2); font-variant-numeric: tabular-nums; margin-bottom: 4px; }
 .sw-s1 { background: var(--serie-1); } .sw-s3 { background: var(--serie-3); }
 /* fix-9: info-knop met uitleg bij een tegel */
 .info-knop { margin-left: 8px; width: 20px; height: 20px; border-radius: 50%; border: 1px solid var(--rand); background: var(--panel); color: var(--accent); font: italic 600 0.75rem/1 Georgia, serif; cursor: pointer; vertical-align: 1px; padding: 0; }

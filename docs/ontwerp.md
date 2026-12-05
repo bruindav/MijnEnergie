@@ -1,4 +1,4 @@
-<!-- fix-1, bijgewerkt in fix-2 t/m fix-10 -->
+<!-- fix-1, bijgewerkt in fix-2 t/m fix-11 -->
 # Ontwerp MijnEnergie
 
 ## Doel
@@ -101,4 +101,5 @@ De repo is publiek. Daarom staat er **geen** eigen verbruiksdata, EAN-code of kl
 | fix-8 | app-icoon (favicon en beginscherm telefoon) met webmanifest |
 | fix-9 | tabblad Gasprijs: kale marktprijs, jouw prijs, vast tarief (CBS of eigen), voordeel; actuele dagprijs (dagelijks opgehaald); info-knop met gemiddelde gasprijs bij de kerncijfers |
 | fix-10 | meerdere adressen (bijv. ook een familielid): keuze bovenin, beheer onder Gegevens, gegevens per adres gescheiden |
+| fix-11 | actuele gasprijs ook als totaalprijs (incl. opslag, energiebelasting en btw), ook als lijn in de grafiek |
 | later | stroom en P1, historie van dagprijzen, afweging hybride warmtepomp |

@@ -585,38 +585,52 @@ const prijsInstellingen = () => ({ opslag: prijs.opslag, totaal: prijs.soort ===
 const euroM3 = (v) => fmtM3Prijs(v);
 const maandNaam = (m) => { const [j, mm] = m.split('-'); return `${MAANDEN[Number(mm) - 1]} ${j}`; };
 
+// fix-11: naast de kale prijs ook de totaalprijs (opslag + energiebelasting + btw), ook als lijn in de grafiek.
 function tekenActueel() {
   const dp = prijs.dagprijzen;
   if (!dp) {
     $('actueel-datum').textContent = 'Nog niet beschikbaar';
     $('actueel-prijs').textContent = '—';
+    $('actueel-totaal').textContent = '';
     $('actueel-uitleg').textContent = 'De dagprijs wordt elke ochtend opgehaald bij het publiceren van de app.';
     $('actueel-bron').replaceChildren();
+    $('legenda-dagprijs').hidden = true;
     d3.select('#grafiek-dagprijs').selectAll('*').remove();
     return;
   }
+  const totaalVan = (d) => (prijs.tarieven
+    ? d.prijs * BTW + prijs.opslag + ebTarief(prijs.tarieven, Number(d.datum.slice(0, 4))) : null);
   const vandaag = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Amsterdam' });
   const eerder = dp.dagen.filter((d) => d.datum <= vandaag);
   const nu = (eerder.length ? eerder : dp.dagen)[(eerder.length ? eerder : dp.dagen).length - 1];
   const kaal = nu.prijs * BTW;
+  const totaal = totaalVan(nu);
   $('actueel-datum').textContent = `Gasdag ${datumNL(nu.datum)} (06:00 tot 06:00)`;
   $('actueel-prijs').textContent = euroM3(kaal);
-  let uitleg = `Kale marktprijs incl. btw. Met ${euroM3(prijs.opslag).replace('/m³', '')} opslag: ${euroM3(kaal + prijs.opslag)}`;
-  if (prijs.tarieven) {
-    const jaar = Number(nu.datum.slice(0, 4));
-    uitleg += `; met energiebelasting ${jaar}: ${euroM3(kaal + prijs.opslag + ebTarief(prijs.tarieven, jaar))}`;
-  }
+  $('actueel-totaal').textContent = totaal !== null ? `(${euroM3(totaal)} incl. opslag, energiebelasting en btw)` : '';
+  let uitleg = `Het grote bedrag is de kale marktprijs incl. btw. Met ${euroM3(prijs.opslag).replace('/m³', '')} opslag: ${euroM3(kaal + prijs.opslag)}`;
+  if (totaal !== null) uitleg += `; plus energiebelasting ${nu.datum.slice(0, 4)}: ${euroM3(totaal)}. Netbeheer en vaste leveringskosten zitten er niet in`;
   $('actueel-uitleg').textContent = `${uitleg}.`;
   const morgen = dp.dagen.find((d) => d.datum > nu.datum);
   const bron = $('actueel-bron');
-  bron.replaceChildren(document.createTextNode(`${morgen ? `Morgen: ${euroM3(morgen.prijs * BTW)}. ` : ''}Bron: `));
+  const morgenTekst = morgen ? `Morgen: ${euroM3(morgen.prijs * BTW)}${totaalVan(morgen) !== null ? ` (${euroM3(totaalVan(morgen))} totaal)` : ''}. ` : '';
+  bron.replaceChildren(document.createTextNode(`${morgenTekst}Bron: `));
   if (dp.bronUrl) {
     const a = el('a', dp.bron); a.href = dp.bronUrl; a.target = '_blank'; a.rel = 'noopener noreferrer'; bron.append(a);
   } else bron.append(document.createTextNode(dp.bron));
   bron.append(document.createTextNode(dp.opgehaald ? `, opgehaald ${new Date(dp.opgehaald).toLocaleString('nl-NL', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Amsterdam' })}.` : '.'));
-  const rijen = dp.dagen.map((d) => ({ sleutel: d.datum, kaal: d.prijs * BTW }));
-  prijsLijnen($('grafiek-dagprijs'), rijen, 'dag', [{ veld: 'kaal', label: 'Kale marktprijs', kleur: '--serie-3' }],
-    { hoogte: 170, aria: 'Kale marktprijs gas per dag, afgelopen weken', tipRegels: (d) => [['Kale marktprijs', euroM3(d.kaal)]] });
+  const rijen = dp.dagen.map((d) => ({ sleutel: d.datum, kaal: d.prijs * BTW, totaal: totaalVan(d) }));
+  const reeksen = [{ veld: 'kaal', label: 'Kale marktprijs', kleur: '--serie-3' }];
+  if (totaal !== null) reeksen.unshift({ veld: 'totaal', label: 'Totaalprijs', kleur: '--serie-1' });
+  $('legenda-dagprijs').hidden = totaal === null;
+  prijsLijnen($('grafiek-dagprijs'), rijen, 'dag', reeksen, {
+    hoogte: 190,
+    aria: 'Gasprijs per dag, afgelopen weken: totaalprijs en kale marktprijs',
+    tipRegels: (d) => [
+      ...(d.totaal !== null ? [['Totaalprijs', euroM3(d.totaal)]] : []),
+      ['Kale marktprijs', euroM3(d.kaal)],
+    ],
+  });
 }
 
 async function tekenGasprijs() {

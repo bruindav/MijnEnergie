@@ -142,9 +142,17 @@
         <div>
           <div class="muted" id="actueel-datum">Nog niet beschikbaar</div>
           <div class="big" id="actueel-prijs">—</div>
+          <!-- fix-11: totaalprijs tussen haakjes en legenda bij de dagprijsgrafiek -->
+          <div class="actueel-totaal" id="actueel-totaal"></div>
           <div class="muted" id="actueel-uitleg"></div>
         </div>
-        <div class="chart" id="grafiek-dagprijs"></div>
+        <div>
+          <div class="chart" id="grafiek-dagprijs"></div>
+          <div class="legend" id="legenda-dagprijs" hidden>
+            <span><i class="sw sw-lijn sw-s1"></i>Totaalprijs (incl. opslag, energiebelasting en btw)</span>
+            <span><i class="sw sw-lijn sw-s3"></i>Kale marktprijs (incl. btw)</span>
+          </div>
+        </div>
       </div>
       <p class="muted" id="actueel-bron"></p>
     </div>
