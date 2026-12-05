@@ -23,4 +23,4 @@ jobs:
       - name: Python-scripts
         run: python3 -m py_compile scripts/*.py
       - name: Gasprijsbron (ter info)
-        run: python3 scripts/haal_dagprijzen.py /tmp/dagprijzen.json 10 && head -c 600 /tmp/dagprijzen.json || true
+        run: python3 scripts/haal_dagprijzen.py /tmp/dagprijzen.json 10 --vergelijk || true

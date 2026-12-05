@@ -71,10 +71,19 @@ def main():
         print("Gebruik: haal_dagprijzen.py <uitvoerbestand> [dagen]", file=sys.stderr)
         return 0
     uit = sys.argv[1]
-    dagen = int(sys.argv[2]) if len(sys.argv) > 2 else 60
+    dagen = int(sys.argv[2]) if len(sys.argv) > 2 and sys.argv[2].isdigit() else 60
     nu = datetime.now(timezone.utc)
     van = (nu - timedelta(days=dagen)).replace(hour=0, minute=0, second=0, microsecond=0)
     tot = (nu + timedelta(days=2)).replace(hour=0, minute=0, second=0, microsecond=0)
+
+    if "--vergelijk" in sys.argv:  # controle: toon wat elke bron geeft, schrijft niets
+        for naam, _, haal in BRONNEN:
+            try:
+                reeks = per_gasdag(haal(van, tot))
+                print(naam, ", ".join(f"{d['datum'][5:]}={d['prijs']:.3f}" for d in reeks[-8:]))
+            except Exception as fout:
+                print(f"{naam}: mislukt ({type(fout).__name__}: {fout})")
+        return 0
 
     for naam, site, haal in BRONNEN:
         try:
