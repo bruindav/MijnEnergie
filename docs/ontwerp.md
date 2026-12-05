@@ -1,4 +1,4 @@
-<!-- fix-1, bijgewerkt in fix-2 t/m fix-7 -->
+<!-- fix-1, bijgewerkt in fix-2 t/m fix-8 -->
 # Ontwerp MijnEnergie
 
 ## Doel
@@ -97,5 +97,6 @@ De repo is publiek. Daarom staat er **geen** eigen verbruiksdata, EAN-code of kl
 | fix-5 | jaarkeuze bij de kerncijfers; onvolledig jaar tegen dezelfde periode een jaar eerder |
 | fix-6 | meterstanden importeren (stroom en gas); stroom als tweede drager in Verbruik, opslag en backup |
 | fix-7 | maandletter in elke staaf bij de weergave per maand |
-| fix-8 | tabblad Gasprijs: kale marktprijs, jouw prijs, vast tarief (CBS of eigen), voordeel; actuele prijs |
+| fix-8 | app-icoon (favicon en beginscherm telefoon) met webmanifest |
+| fix-9 | tabblad Gasprijs: kale marktprijs, jouw prijs, vast tarief (CBS of eigen), voordeel; actuele prijs |
 | later | stroom en P1, historie van dagprijzen, afweging hybride warmtepomp |
