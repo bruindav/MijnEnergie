@@ -1,4 +1,4 @@
-<!-- fix-1 -->
+<!-- fix-1, bijgewerkt in fix-2 -->
 # Ontwerp MijnEnergie
 
 ## Doel
@@ -23,26 +23,36 @@ Elke fix wordt bekeken vanuit drie rollen:
 | Bouw | goede en veilige code: invoer controleren, geen `innerHTML` met gebruikersdata, strikte CSP, geen externe CDN's |
 | UI | heldere schermen: één boodschap per blok, uitklapbare onderdelen, werkt op telefoon, licht en donker |
 
-## Architectuur (fix-1)
+## Architectuur
 
-- **Statische webapp** in `app/` (HTML, CSS, JavaScript-modules). Geen server en geen buildstap; kan op GitHub Pages of lokaal draaien.
-- **d3 v7.9.0** staat lokaal in `app/vendor/`, zodat de app geen externe bronnen laadt (CSP `default-src 'self'`).
+- **Statische webapp** in `app/` (HTML, CSS, JavaScript-modules), zonder server en zonder buildstap.
+- **Online via GitHub Pages** (fix-2): `.github/workflows/pages.yml` zet `app/` online bij elke merge naar `main`. Je hoeft niets op een laptop te starten.
+- **d3 v7.9.0** en de **Firebase SDK 13.4.0** staan lokaal in `app/vendor/`, zodat de app geen code van een CDN laadt. De CSP staat verder alleen de diensten van Google en Firebase toe die nodig zijn voor inloggen en Firestore.
 - **Rekenwerk in de browser** (`app/js/bereken.js`), volgens `docs/rekenregels.md`.
-- **Importscripts** (`scripts/`, Python) zetten exports van de leverancier en KNMI-temperaturen om naar één CSV per dag. Later kan de app dit zelf.
+- **Importscripts** (`scripts/`, Python) zijn een tussenoplossing. Het inlezen van de exports van de leverancier gaat naar de app zelf (fix-3).
 
 ## Opslag
 
-Eis (dave, 5-12-2026): Firebase als database, maar het moet ook lokaal kunnen, met backup. Dave's data staat in zijn database; als iemand anders de app gebruikt, komen diens gegevens **niet** in dave's database.
+Eis (dave, 5-12-2026): geen server op een laptop. Voor dave staat de data in Firebase. Andere gebruikers krijgen een lokale database met import/export voor backup, en hun data komt nooit in dave's database.
 
-Ontwerp:
+| Wie | Waar | Hoe |
+|---|---|---|
+| eigenaar (dave) | Firestore in zijn eigen Firebase-project | inloggen met Google; de regels in `firebase/firestore.rules` laten alleen zijn gebruikers-ID toe |
+| iedereen anders | IndexedDB in de eigen browser | zonder inloggen; backup downloaden en terugzetten (JSON) |
 
-1. De app praat alleen met een **opslaglaag** (`app/js/opslag.js`) met `laad()`, `bewaar(dataset, data)` en `wis()`.
-2. **Lokaal** (fix-1): `LokaleOpslag` bewaart alles in de browser (localStorage) van dit apparaat. Er gaat niets naar een server.
-3. **Backup** (fix-1): *Backup downloaden* maakt een JSON-bestand (`formaat: mijnenergie-backup`, `versie: 1`). *Backup terugzetten* controleert het bestand net zo streng als een import en vraagt eerst om bevestiging.
-4. **Firebase** (latere fix): `FirebaseOpslag` met dezelfde interface.
-   - Er staat **geen Firebase-configuratie in de code of de repo**. Elke gebruiker kiest in *Gegevens* voor "alleen op dit apparaat" of vult de configuratie van **zijn eigen** Firebase-project in. Dave gebruikt zijn eigen project; een andere gebruiker heeft daar geen toegang toe en komt er ook niet in terecht.
-   - Inloggen met Firebase Authentication. Firestore-regels laten alleen de eigenaar lezen en schrijven: `match /gebruikers/{uid}/{document=**} { allow read, write: if request.auth.uid == uid; }`.
-   - Ook bij Firebase blijft de backupknop beschikbaar, en lokaal en Firebase kunnen naar elkaar worden overgezet via een backup.
+- De app praat alleen met een **opslaglaag** met `laad()`, `bewaar(dataset, data)` en `wis()`: `LokaleOpslag` (`opslag.js`) en `FirebaseOpslag` (`firebase.js`).
+- `app/js/firebase-config.js` bevat de web-configuratie van dave's Firebase-project. Die gegevens zijn niet geheim; de beveiliging zit in het inloggen en in de regels. Met `null` werkt een installatie alleen lokaal.
+- Logt iemand anders in, dan weigert Firestore de toegang. De app meldt dat, logt uit en blijft lokaal werken.
+- Indeling in Firestore: `gebruikers/{uid}` (bron, bijgewerkt, jaren) en `gebruikers/{uid}/gas_dagen/{jaar}` (rijen). Per jaar één document, ruim onder de grens van 1 MB.
+- **Overzetten:** de knop *Lokale gegevens naar de cloud kopiëren*, of een backup downloaden en terugzetten.
+- **Migratie:** data uit fix-1 (localStorage) wordt bij de eerste start automatisch naar IndexedDB verplaatst.
+
+### Eenmalige inrichting Firebase (eigenaar)
+1. Maak een project aan op console.firebase.google.com (Spark-abonnement).
+2. Zet Authentication → Sign-in method → **Google** aan. Voeg bij *Authorized domains* `bruindav.github.io` toe.
+3. Maak een Firestore-database aan (regio europe-west).
+4. Projectinstellingen → Je apps → Web-app: zet het `firebaseConfig`-blok in `app/js/firebase-config.js`.
+5. Log één keer in via de app. De app toont onder Gegevens je gebruikers-ID. Zet dat ID in `firebase/firestore.rules` op de plek van `EIGENAAR_UID` en plak de regels in de console bij Firestore → Regels.
 
 ## Datamodel
 
@@ -75,7 +85,8 @@ De repo is publiek. Daarom staat er **geen** eigen verbruiksdata, EAN-code of kl
 
 | Fix | Inhoud |
 |---|---|
-| fix-1 | basis-app, tabblad Verbruik (gas), import van een dag-CSV, lokale opslag + backup, documentatie, opgeschoonde scripts |
-| fix-2 | tabblad Gasprijs: kale marktprijs, jouw prijs, vast tarief (CBS of eigen, onthouden), voordeel; actuele prijs |
-| fix-3 | Firebase-opslag (eigen project per gebruiker), inloggen |
-| later | exports van de leverancier direct in de app inlezen (xlsx), stroom en P1, historie van dagprijzen, afweging hybride warmtepomp |
+| fix-1 | basis-app, tabblad Verbruik (gas), import van een dag-CSV, backup, documentatie, opgeschoonde scripts |
+| fix-2 | online via GitHub Pages; lokale database (IndexedDB); inloggen + Firestore voor de eigenaar |
+| fix-3 | exports van de leverancier (xlsx) en KNMI-temperaturen direct in de app inlezen, zonder scripts |
+| fix-4 | tabblad Gasprijs: kale marktprijs, jouw prijs, vast tarief (CBS of eigen), voordeel; actuele prijs |
+| later | stroom en P1, historie van dagprijzen, afweging hybride warmtepomp |

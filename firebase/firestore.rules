@@ -1,0 +1,17 @@
+// fix-2: Firestore-regels voor MijnEnergie.
+// Alleen de eigenaar mag lezen en schrijven; iedereen anders (ook ingelogde Google-accounts) niet.
+// Vervang EIGENAAR_UID door je eigen gebruikers-ID. Die toont de app na het inloggen
+// onder Gegevens -> Opslag. Plak deze regels in de Firebase-console bij Firestore -> Regels.
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /gebruikers/{uid}/{document=**} {
+      allow read, write: if request.auth != null
+                         && request.auth.uid == uid
+                         && uid == 'EIGENAAR_UID';
+    }
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

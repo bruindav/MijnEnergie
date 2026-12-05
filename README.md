@@ -1,23 +1,24 @@
-<!-- fix-1 -->
+<!-- fix-1, bijgewerkt in fix-2 -->
 # MijnEnergie
 
 Houd je energieverbruik bij en maak het inzichtelijk: per dag, week, maand en jaar, vergeleken met andere jaren en met het weer. Later ook prijzen (vast tegenover dynamisch) en stroom via de P1-meter.
 
-## Starten
+## Gebruiken
 
-De app is statisch (geen server, geen buildstap). Omdat hij JavaScript-modules gebruikt, moet hij via een (lokale) webserver geopend worden:
+De app staat online op **https://bruindav.github.io/MijnEnergie/** (GitHub Pages, bijgewerkt bij elke merge naar `main`). Je hoeft niets te installeren of te starten.
 
-```bash
-cd app
-python3 -m http.server 8000
-# open http://localhost:8000
-```
-
-Kies daarna **Gegevens → Voorbeelddata laden**, of laad je eigen CSV (zie `scripts/README.md`).
+Kies **Gegevens → Voorbeelddata laden**, of laad je eigen CSV (zie `scripts/README.md`).
 
 ## Je gegevens
 
-Je gegevens blijven **in je eigen browser**. Er gaat niets naar een server. Via **Gegevens → Backup downloaden** bewaar je ze als bestand, en met **Backup terugzetten** zet je ze terug, ook op een ander apparaat. Opslag in je eigen Firebase-project volgt in een latere versie (zie `docs/ontwerp.md`).
+- **Zonder inloggen** staan je gegevens in een lokale database in je eigen browser. Er gaat niets naar een server. Met **Backup downloaden** en **Backup terugzetten** bewaar je ze en zet je ze over naar een ander apparaat.
+- **De eigenaar** van deze installatie logt in met Google en bewaart zijn gegevens in zijn eigen Firebase-project. Andere accounts krijgen daar geen toegang toe (zie `docs/ontwerp.md`).
+
+## Lokaal ontwikkelen
+
+```bash
+cd app && python3 -m http.server 8000   # open http://localhost:8000
+```
 
 ## Mappen
 
@@ -26,8 +27,9 @@ Je gegevens blijven **in je eigen browser**. Er gaat niets naar een server. Via 
 | `app/` | de webapp |
 | `scripts/` | Python-scripts om exports van de leverancier om te zetten |
 | `data/publiek/` | publieke reeksen (CBS-tarieven, energiebelasting) |
+| `firebase/` | Firestore-regels voor de cloudopslag van de eigenaar |
 | `docs/` | ontwerp, rekenregels en de overdracht van het eerdere gasdashboard |
 
 ## Licenties
 
-d3 (ISC) staat in `app/vendor/`, met de licentie in `LICENSE-d3.txt`.
+d3 (ISC) en de Firebase JS SDK (Apache-2.0) staan in `app/vendor/`, met hun licenties.
