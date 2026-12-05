@@ -1,4 +1,4 @@
-<!-- fix-1, bijgewerkt in fix-2 -->
+<!-- fix-1, bijgewerkt in fix-2 en fix-3 -->
 # Ontwerp MijnEnergie
 
 ## Doel
@@ -29,7 +29,10 @@ Elke fix wordt bekeken vanuit drie rollen:
 - **Online via GitHub Pages** (fix-2): `.github/workflows/pages.yml` zet `app/` online bij elke merge naar `main`. Je hoeft niets op een laptop te starten.
 - **d3 v7.9.0** en de **Firebase SDK 13.4.0** staan lokaal in `app/vendor/`, zodat de app geen code van een CDN laadt. De CSP staat verder alleen de diensten van Google en Firebase toe die nodig zijn voor inloggen en Firestore.
 - **Rekenwerk in de browser** (`app/js/bereken.js`), volgens `docs/rekenregels.md`.
-- **Importscripts** (`scripts/`, Python) zijn een tussenoplossing. Het inlezen van de exports van de leverancier gaat naar de app zelf (fix-3).
+- **Importeren in de app** (fix-3): `import.js` leest Excel (.xlsx, via de eigen lezer `xlsx.js` zonder externe bibliotheek) en CSV, meerdere bestanden tegelijk. Het formaat wordt herkend aan de tijdstipkolom en de kopteksten (verbruik in m³, kosten via "Marktprijskosten" of "Verbruik (€)", "Geschat"), met de vaste kolomposities uit de oude scripts als terugval. Uurwaarden worden per dag opgeteld.
+- **Samenvoegen:** nieuwe dagen worden toegevoegd en dubbele dagen bijgewerkt. Een nieuwe dag met 0 m³ overschrijft geen bestaande dag met verbruik. Voorbeelddata wordt nooit met echte data gemengd.
+- **Temperaturen:** ontbrekende daggemiddelde, minimum- en maximumtemperaturen worden aangevuld via Open-Meteo (historische weerdata voor De Bilt, zonder sleutel). Er gaan alleen datums en een vaste coördinaat heen. Bestaande KNMI-temperaturen blijven staan.
+- **Importscripts** (`scripts/`, Python) zijn niet meer nodig; ze blijven staan als naslag.
 
 ## Opslag
 
@@ -87,6 +90,6 @@ De repo is publiek. Daarom staat er **geen** eigen verbruiksdata, EAN-code of kl
 |---|---|
 | fix-1 | basis-app, tabblad Verbruik (gas), import van een dag-CSV, backup, documentatie, opgeschoonde scripts |
 | fix-2 | online via GitHub Pages; lokale database (IndexedDB); inloggen + Firestore voor de eigenaar |
-| fix-3 | exports van de leverancier (xlsx) en KNMI-temperaturen direct in de app inlezen, zonder scripts |
+| fix-3 | exports van de leverancier (xlsx/csv, meerdere tegelijk) direct in de app inlezen en samenvoegen; temperaturen via Open-Meteo |
 | fix-4 | tabblad Gasprijs: kale marktprijs, jouw prijs, vast tarief (CBS of eigen), voordeel; actuele prijs |
 | later | stroom en P1, historie van dagprijzen, afweging hybride warmtepomp |

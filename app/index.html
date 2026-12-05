@@ -1,12 +1,13 @@
 <!DOCTYPE html>
 <!-- fix-1: eerste versie van de MijnEnergie-webapp (tabblad Verbruik + Gegevens). -->
+<!-- fix-3: exports van de leverancier inlezen (xlsx/csv, meerdere bestanden); Open-Meteo voor temperaturen. -->
 <!-- fix-2: lokale database, inloggen met Google + Firebase; CSP staat alleen de Google/Firebase-diensten toe. -->
 <html lang="nl">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'self'; script-src 'self' https://apis.google.com; style-src 'self'; img-src 'self' data:; connect-src 'self' https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com; frame-src https://*.firebaseapp.com https://accounts.google.com; object-src 'none'; base-uri 'none'; form-action 'none'">
+        content="default-src 'self'; script-src 'self' https://apis.google.com; style-src 'self'; img-src 'self' data:; connect-src 'self' https://archive-api.open-meteo.com https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com; frame-src https://*.firebaseapp.com https://accounts.google.com; object-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <title>MijnEnergie</title>
   <link rel="stylesheet" href="css/style.css">
@@ -123,10 +124,14 @@
   <section id="paneel-gegevens" role="tabpanel" aria-labelledby="tab-gegevens" hidden>
     <div class="card">
       <h2>Verbruik inladen</h2>
-      <p class="muted">Kies een CSV met één regel per dag. Verplichte kolommen: <code>datum</code> (JJJJ-MM-DD) en <code>m3</code>. Optioneel: <code>m3_dag</code>, <code>m3_nacht</code>, <code>euro</code>, <code>temp_gem</code>, <code>temp_min</code>, <code>temp_max</code>, <code>geschat_uren</code>. Zo'n bestand maak je met de scripts in de map <code>scripts/</code> van de repo; direct inlezen van de exports van je leverancier volgt.</p>
+      <p class="muted">Kies een of meer bestanden van je energieleverancier: <b>Excel (.xlsx)</b> of <b>CSV</b>, met uurwaarden of dagwaarden. De app herkent zelf het oude verbruiksoverzicht, de nieuwe exports en de dag-CSV van MijnEnergie. Nieuwe dagen worden toegevoegd aan wat er al staat; dubbele dagen worden bijgewerkt.</p>
       <div class="bar">
-        <label class="knop primair bestand">CSV kiezen<input type="file" id="in-csv" accept=".csv,text/csv"></label>
+        <label class="knop primair bestand">Bestanden kiezen<input type="file" id="in-csv" multiple accept=".xlsx,.csv,.txt,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"></label>
         <button type="button" class="knop" data-actie="voorbeeld">Voorbeelddata laden</button>
+      </div>
+      <div class="opties">
+        <label><input type="checkbox" id="in-temperatuur" checked> Ontbrekende temperaturen aanvullen (Open-Meteo, De Bilt)</label>
+        <label><input type="checkbox" id="in-vervang"> Bestaande gegevens vervangen in plaats van aanvullen</label>
       </div>
       <p class="melding" id="melding-import" role="status" aria-live="polite"></p>
     </div>
@@ -149,7 +154,7 @@
     </div>
   </section>
 
-  <footer class="voet muted">MijnEnergie · fix-2 · Graaddagen = max(0, 18 − gem. temperatuur). Zie <code>docs/rekenregels.md</code>.</footer>
+  <footer class="voet muted">MijnEnergie · fix-3 · Graaddagen = max(0, 18 − gem. temperatuur). Zie <code>docs/rekenregels.md</code>.</footer>
 </div>
 </body>
 </html>

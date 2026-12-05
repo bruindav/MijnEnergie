@@ -1,3 +1,4 @@
+// fix-3: splitsRegel en getal worden ook door import.js gebruikt.
 // fix-1: inlezen, controleren en lokaal bewaren van verbruiksdata per dag.
 // Opslaan gebeurt via opslag.js; dit bestand leest en controleert alleen.
 
@@ -10,7 +11,7 @@ const MAX_RIJEN = 40000;
 const DATUM_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** Splitst één CSV-regel; ondersteunt komma of puntkomma en eenvoudige aanhalingstekens. */
-function splitsRegel(regel, scheiding) {
+export function splitsRegel(regel, scheiding) {
   const uit = [];
   let veld = '';
   let tussenQuotes = false;
@@ -30,7 +31,7 @@ function splitsRegel(regel, scheiding) {
 }
 
 /** Getal uit tekst; accepteert ook een decimale komma. Leeg of ongeldig wordt null. */
-function getal(tekst) {
+export function getal(tekst) {
   if (tekst === undefined || tekst === null) return null;
   const t = String(tekst).trim().replace(',', '.');
   if (t === '') return null;
