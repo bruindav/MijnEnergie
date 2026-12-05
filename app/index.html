@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <!-- fix-1: eerste versie van de MijnEnergie-webapp (tabblad Verbruik + Gegevens). -->
+<!-- fix-12: weerlocatie per adres (geocoder Open-Meteo in de CSP), temperaturen opnieuw ophalen. -->
 <!-- fix-10: meerdere adressen (keuze bovenin, beheer onder Gegevens). -->
 <!-- fix-9: tabblad Gasprijs (actuele dagprijs, gemiddelde prijzen, voordeel t.o.v. vast). -->
 <!-- fix-8: app-icoon (favicon, beginscherm) en webmanifest. -->
@@ -13,7 +14,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'self'; script-src 'self' https://apis.google.com; style-src 'self'; img-src 'self' data:; connect-src 'self' https://archive-api.open-meteo.com https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com; frame-src https://*.firebaseapp.com https://accounts.google.com; object-src 'none'; base-uri 'none'; form-action 'none'">
+        content="default-src 'self'; script-src 'self' https://apis.google.com; style-src 'self'; img-src 'self' data:; connect-src 'self' https://archive-api.open-meteo.com https://geocoding-api.open-meteo.com https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com; frame-src https://*.firebaseapp.com https://accounts.google.com; object-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <title>MijnEnergie</title>
   <link rel="icon" href="icons/icoon.svg" type="image/svg+xml">
@@ -239,7 +240,7 @@
   <section id="paneel-gegevens" role="tabpanel" aria-labelledby="tab-gegevens" hidden>
     <details class="card fold" id="adressen-kaart">
       <summary><h2>Adressen</h2></summary>
-      <p class="muted">Houd ook het verbruik van een ander adres bij, bijvoorbeeld van een familielid. Elk adres heeft eigen gegevens. Inladen, backup en wissen gelden steeds voor het adres dat bovenin gekozen is.</p>
+      <p class="muted">Houd ook het verbruik van een ander adres bij, bijvoorbeeld van een familielid. Elk adres heeft eigen gegevens. Inladen, backup en wissen gelden steeds voor het adres dat bovenin gekozen is. Per adres stel je de plaats in voor het weer (temperatuur en graaddagen); zonder plaats geldt De Bilt.</p>
       <ul class="adreslijst" id="adreslijst"></ul>
       <div class="bar">
         <input type="text" id="in-nieuw-adres" maxlength="60" placeholder="Naam, bijv. Mama of Dorpsstraat 1" aria-label="Naam van het nieuwe adres">
@@ -256,8 +257,12 @@
         <button type="button" class="knop" data-actie="voorbeeld">Voorbeelddata laden</button>
       </div>
       <div class="opties">
-        <label><input type="checkbox" id="in-temperatuur" checked> Ontbrekende temperaturen aanvullen (Open-Meteo, De Bilt)</label>
+        <label><input type="checkbox" id="in-temperatuur" checked> Ontbrekende temperaturen aanvullen (Open-Meteo, <span id="weer-plaats">De Bilt</span>)</label>
         <label><input type="checkbox" id="in-vervang"> Bestaande gegevens vervangen in plaats van aanvullen</label>
+      </div>
+      <div class="bar">
+        <button type="button" class="knop" id="knop-temperaturen">Temperaturen opnieuw ophalen</button>
+        <span class="muted" id="temp-status"></span>
       </div>
       <p class="melding" id="melding-import" role="status" aria-live="polite"></p>
     </div>

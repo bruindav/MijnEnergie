@@ -188,3 +188,7 @@ h1 .logo { width: 1.15em; height: 1.15em; vertical-align: -0.18em; margin-right:
 .adreslijst input, #in-nieuw-adres { font: inherit; padding: 6px 8px; border: 1px solid var(--rand); border-radius: 8px; background: var(--panel); color: var(--tekst); min-width: 14em; }
 .adreslijst .gekozen-label { font-size: 0.8rem; color: var(--accent); }
 .adres-naam { font-weight: 400; color: var(--tekst-2); }
+/* fix-12: weerregel per adres */
+.adreslijst li { padding-bottom: 8px; border-bottom: 1px solid var(--rand); }
+.weer-regel { flex-basis: 100%; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.weer-regel input { min-width: 10em; }

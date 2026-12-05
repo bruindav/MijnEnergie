@@ -1,3 +1,4 @@
+// fix-12: locatie per adres (plaats of postcode via de geocoder van Open-Meteo); temperaturen opnieuw ophalen.
 // fix-3: ontbrekende dagtemperaturen aanvullen via Open-Meteo (gratis, zonder sleutel, CORS).
 // Open-Meteo levert historische weerdata (ERA5-heranalyse) voor een coördinaat; standaard
 // De Bilt, net als het KNMI-station 260 uit de overdracht. Er gaat alleen een datumbereik en
@@ -68,3 +69,33 @@ export async function vulTemperaturenAan(dagen, locatie = LOCATIE) {
 }
 
 const rond = (v) => Math.round(v * 10) / 10;
+
+// ---------- fix-12: locatie zoeken ----------
+const GEO_API = 'https://geocoding-api.open-meteo.com/v1/search';
+
+/** Controleert een opgeslagen locatie; geeft null bij iets ongeldigs. */
+export function schoneLocatie(l) {
+  if (!l || typeof l !== 'object') return null;
+  const lat = Number(l.lat); const lon = Number(l.lon);
+  if (!Number.isFinite(lat) || !Number.isFinite(lon) || lat < -90 || lat > 90 || lon < -180 || lon > 180) return null;
+  const naam = String(l.naam ?? '').replace(/[\u0000-\u001f]/g, ' ').trim().slice(0, 80) || `${lat.toFixed(2)}, ${lon.toFixed(2)}`;
+  return { naam, lat: Math.round(lat * 100) / 100, lon: Math.round(lon * 100) / 100 };
+}
+
+/**
+ * Zoekt een plaats of postcode in Nederland. Alleen de ingetypte zoekterm gaat naar Open-Meteo.
+ * Coördinaten worden afgerond op 0,01° (ongeveer 1 km): genoeg voor het weer, niet herleidbaar tot een huis.
+ */
+export async function zoekLocatie(tekst) {
+  const q = String(tekst ?? '').trim().slice(0, 60);
+  if (q.length < 2) throw new Error('Typ een plaatsnaam of postcode.');
+  const url = new URL(GEO_API);
+  url.search = new URLSearchParams({ name: q, count: '5', language: 'nl', format: 'json', countryCode: 'NL' }).toString();
+  const antwoord = await fetch(url, { referrerPolicy: 'no-referrer', credentials: 'omit' });
+  if (!antwoord.ok) throw new Error(`Locatie zoeken mislukt (status ${antwoord.status}).`);
+  const json = await antwoord.json();
+  const r = (json.results || [])[0];
+  if (!r) throw new Error(`Geen plaats gevonden voor "${q}". Probeer een plaatsnaam of de vier cijfers van de postcode.`);
+  const naam = [r.name, r.admin2 && r.admin2 !== r.name ? r.admin2 : null].filter(Boolean).join(', ');
+  return schoneLocatie({ naam, lat: r.latitude, lon: r.longitude });
+}
