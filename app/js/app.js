@@ -1,8 +1,11 @@
 // fix-1: koppelt gegevens, berekeningen en grafieken aan de pagina.
+// fix-3: exports van de leverancier (xlsx/csv, meerdere tegelijk) inlezen, samenvoegen en temperaturen aanvullen.
 // fix-2: lokale database (IndexedDB) voor iedereen; inloggen met Google + Firebase voor de eigenaar.
 // Veiligheid: gebruikersdata komt alleen via textContent / d3 .text() op de pagina, nooit via innerHTML.
 /* global d3 */
-import { leesBestand, leesCsv, dekking, kaleRijen, controleerRijen } from './data.js';
+import { leesCsv, dekking, kaleRijen, controleerRijen } from './data.js';
+import { leesImportBestand, voegSamen } from './import.js';
+import { vulTemperaturenAan, LOCATIE } from './temperatuur.js';
 import { perPeriode, kerncijfers, maandOverJaren, volleJaren, MIN_DAGEN_MAAND } from './bereken.js';
 import { periodeGrafiek, maandLijnen, spreiding, jaarKleur, fmt } from './grafieken.js';
 import { LokaleOpslag, exporteerBackup, leesBackup } from './opslag.js';
@@ -326,15 +329,49 @@ function koppel() {
   $('kies-jaar-spreiding').addEventListener('change', (e) => { staat.jaarSpreiding = e.target.value; teken(); });
 
   $('in-csv').addEventListener('change', async (e) => {
-    const bestand = e.target.files[0];
+    const bestanden = [...e.target.files];
     e.target.value = '';
-    if (!bestand) return;
+    if (!bestanden.length) return;
+    const regels = [];
+    let nieuw = [];
+    let fouten = 0;
+    let gelukt = 0;
+    melding('melding-import', `Bezig met inlezen van ${bestanden.length} ${bestanden.length === 1 ? 'bestand' : 'bestanden'}…`);
+    for (const bestand of bestanden) {
+      try {
+        const r = await leesImportBestand(bestand);
+        nieuw = voegSamen(nieuw, r.dagen).dagen;
+        gelukt++;
+        regels.push(`✓ ${r.uitleg}: ${r.dagen.length} ${r.dagen.length === 1 ? 'dag' : 'dagen'} (${r.dagen[0].datum} t/m ${r.dagen[r.dagen.length - 1].datum}).`, ...r.waarschuwingen.map((w) => `   ${w}`));
+      } catch (fout) {
+        fouten++;
+        regels.push(`✗ ${bestand.name}: ${fout.message}`);
+        continue;
+      }
+    }
+    if (!nieuw.length) { melding('melding-import', regels.join('\n'), 'fout'); return; }
     try {
-      const { dagen, waarschuwingen } = await leesBestand(bestand);
-      await zetGegevens(dagen, bestand.name.slice(0, 200));
-      melding('melding-import', [`${dagen.length} ${dagen.length === 1 ? 'dag' : 'dagen'} ingelezen uit ${bestand.name}.`, ...waarschuwingen].join(' '), waarschuwingen.length ? 'let-op' : 'ok');
+      // Voorbeelddata nooit mengen met echte data; anders samenvoegen met wat er al is.
+      const vervang = $('in-vervang').checked || /^Voorbeelddata/.test(staat.bron || '');
+      const basis = vervang ? [] : kaleRijen(staat.dagen);
+      const samen = voegSamen(basis, nieuw);
+      regels.push(vervang
+        ? `Bestaande gegevens vervangen: nu ${samen.dagen.length} dagen.`
+        : `Samengevoegd: ${samen.toegevoegd} nieuwe dagen, ${samen.vervangen} bijgewerkt${samen.behouden ? `, ${samen.behouden} bestaande ${samen.behouden === 1 ? 'dag' : 'dagen'} behouden omdat de nieuwe 0 m³ gaven` : ''}.`);
+      let dagen = samen.dagen;
+      if ($('in-temperatuur').checked) {
+        melding('melding-import', `${regels.join('\n')}\nTemperaturen ophalen…`);
+        const t = await vulTemperaturenAan(dagen);
+        dagen = t.dagen;
+        if (t.aangevuld) regels.push(`Temperaturen van ${t.aangevuld} dagen aangevuld (Open-Meteo, ${LOCATIE.naam}).`);
+        if (t.ontbreekt) regels.push(`${t.ontbreekt} dagen nog zonder temperatuur${t.fout ? ` (${t.fout})` : ' (recente dagen komen er na een paar dagen bij)'}.`);
+      }
+      const bron = bestanden.length === 1 ? bestanden[0].name.slice(0, 200) : `${gelukt} bestanden, laatst ${new Date().toLocaleDateString('nl-NL')}`;
+      const gecontroleerd = controleerRijen(dagen).dagen;
+      await zetGegevens(gecontroleerd, vervang || !staat.bron ? bron : `${staat.bron.slice(0, 100)} + ${bron}`.slice(0, 200));
+      melding('melding-import', regels.join('\n'), fouten ? 'let-op' : 'ok');
     } catch (fout) {
-      melding('melding-import', `Inlezen mislukt: ${fout.message}`, 'fout');
+      melding('melding-import', `${regels.join('\n')}\nOpslaan mislukt: ${fout.message}`, 'fout');
     }
   });
 

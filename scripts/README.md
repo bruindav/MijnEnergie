@@ -1,4 +1,6 @@
-<!-- fix-1 -->
+<!-- fix-1, bijgewerkt in fix-3 -->
+> **Sinds fix-3 niet meer nodig:** de app leest Excel- en CSV-exports zelf in (Gegevens → Bestanden kiezen). Deze scripts blijven staan als naslag.
+
 # Importscripts
 
 Zetten exports van de leverancier en KNMI-temperaturen om naar één CSV per dag, die je in de app laadt via **Gegevens → CSV kiezen**.
