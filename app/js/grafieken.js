@@ -1,0 +1,247 @@
+// fix-1: grafieken voor het tabblad Verbruik (d3, lokaal meegeleverd in app/vendor).
+// Ontwerpregels: één y-as per grafiek (verbruik en temperatuur in twee gestapelde panelen
+// met een gedeelde tijd-as), dunne markeringen, rustige assen, tooltip bij hover.
+/* global d3 */
+
+const MAANDEN_KORT = ['jan', 'feb', 'mrt', 'apr', 'mei', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec'];
+const nl = d3.formatLocale({ decimal: ',', thousands: '.', grouping: [3], currency: ['€ ', ''] });
+export const fmt = {
+  m3: (v) => (v === null ? '—' : nl.format(',.1f')(v)),
+  m3Heel: (v) => (v === null ? '—' : nl.format(',.0f')(v)),
+  euro: (v) => (v === null ? '—' : nl.format(Math.abs(v) < 100 ? '$,.2f' : '$,.0f')(v)),
+  temp: (v) => (v === null ? '—' : `${nl.format('.1f')(v)} °C`),
+  gd: (v) => (v === null ? '—' : nl.format(',.0f')(v)),
+  eff: (v) => (v === null ? '—' : nl.format('.3f')(v)),
+  pct: (v) => (v === null ? '—' : `${v > 0 ? '+' : ''}${nl.format('.1f')(v)}%`),
+};
+
+const css = (naam) => getComputedStyle(document.documentElement).getPropertyValue(naam).trim();
+
+/** Vaste kleur per jaar: de kleur hoort bij het jaar, niet bij de positie in een filter. */
+export function jaarKleur(jaar, eersteJaar) {
+  const slot = ((jaar - eersteJaar) % 8) + 1;
+  return css(`--serie-${slot}`);
+}
+
+export function periodeLabel(sleutel, soort) {
+  if (soort === 'maand') { const [j, m] = sleutel.split('-'); return `${MAANDEN_KORT[Number(m) - 1]} ${j}`; }
+  if (soort === 'week') { const [j, w] = sleutel.split('-W'); return `week ${Number(w)} ${j}`; }
+  if (soort === 'dag') return new Date(`${sleutel}T12:00:00Z`).toLocaleDateString('nl-NL', { day: 'numeric', month: 'short', year: 'numeric' });
+  return sleutel;
+}
+
+// ---------- tooltip ----------
+let tip;
+function tooltip() {
+  if (!tip) tip = d3.select('body').append('div').attr('class', 'tip').attr('role', 'status').style('opacity', 0);
+  return tip;
+}
+function toonTip(event, regels) {
+  const t = tooltip().style('opacity', 1);
+  t.selectAll('*').remove();
+  regels.forEach(([label, waarde], i) => {
+    const r = t.append('div').attr('class', i === 0 ? 'tip-kop' : 'tip-regel');
+    r.append('span').text(label);
+    if (waarde !== undefined) r.append('b').text(waarde);
+  });
+  const { innerWidth } = window;
+  const x = event.pageX + 14;
+  const breedte = t.node().offsetWidth;
+  t.style('left', `${x + breedte > innerWidth - 8 ? event.pageX - breedte - 14 : x}px`)
+    .style('top', `${event.pageY + 14}px`);
+}
+function verbergTip() { tooltip().style('opacity', 0); }
+
+function maat(container, hoogte) {
+  const breedte = Math.max(320, container.clientWidth || 640);
+  return { breedte, hoogte };
+}
+
+function leeg(container, tekst) {
+  d3.select(container).selectAll('*').remove();
+  d3.select(container).append('p').attr('class', 'muted').text(tekst);
+}
+
+/**
+ * Verbruik (staven) en temperatuur (lijn + band min–max) per periode,
+ * als twee panelen onder elkaar met dezelfde tijd-as.
+ */
+export function periodeGrafiek(container, rijen, soort) {
+  const root = d3.select(container);
+  root.selectAll('*').remove();
+  if (!rijen.length) { leeg(container, 'Geen gegevens voor deze selectie.'); return; }
+
+  const { breedte } = maat(container);
+  const heeftTemp = rijen.some((r) => r.temp_gem !== null);
+  const m = { l: 52, r: 12, t: 10, b: 28 };
+  const hBoven = 240;
+  const hOnder = heeftTemp ? 130 : 0;
+  const tussen = heeftTemp ? 26 : 0;
+  const hoogte = m.t + hBoven + tussen + hOnder + m.b;
+
+  const svg = root.append('svg').attr('viewBox', `0 0 ${breedte} ${hoogte}`).attr('width', '100%')
+    .attr('role', 'img').attr('aria-label', `Gasverbruik${heeftTemp ? ' en temperatuur' : ''} per ${soort}`);
+
+  const x = d3.scaleBand().domain(rijen.map((r) => r.sleutel)).range([m.l, breedte - m.r])
+    .paddingInner(rijen.length > 120 ? 0 : 0.2);
+  const yM3 = d3.scaleLinear().domain([0, d3.max(rijen, (r) => r.m3) || 1]).nice()
+    .range([m.t + hBoven, m.t]);
+
+  // tijd-as: hooguit ~10 labels
+  const stap = Math.max(1, Math.ceil(rijen.length / Math.max(2, Math.floor(breedte / 90))));
+  const tickWaarden = rijen.filter((_, i) => i % stap === 0).map((r) => r.sleutel);
+  const kortLabel = (k) => {
+    if (soort === 'dag') {
+      const i = tickWaarden.indexOf(k);
+      const nieuwJaar = i === 0 || tickWaarden[i - 1].slice(0, 4) !== k.slice(0, 4);
+      return `${Number(k.slice(8))} ${MAANDEN_KORT[Number(k.slice(5, 7)) - 1]}${nieuwJaar ? ` '${k.slice(2, 4)}` : ''}`;
+    }
+    if (soort === 'maand') {
+      // jaartal tonen bij de eerste tick en zodra het jaar wisselt
+      const [j, mm] = k.split('-'); const i = tickWaarden.indexOf(k);
+      const nieuwJaar = i === 0 || tickWaarden[i - 1].slice(0, 4) !== j;
+      return nieuwJaar ? `${MAANDEN_KORT[Number(mm) - 1]} '${j.slice(2)}` : MAANDEN_KORT[Number(mm) - 1];
+    }
+    if (soort === 'week') return k.replace(/^\d{2}(\d{2})-W/, "'$1 w");
+    return k;
+  };
+
+  // paneel 1: verbruik
+  svg.append('g').attr('class', 'as as-y').attr('transform', `translate(${m.l},0)`)
+    .call(d3.axisLeft(yM3).ticks(5).tickSize(-(breedte - m.l - m.r)).tickFormat(nl.format(',.0f')))
+    .call((g) => g.select('.domain').remove());
+  svg.append('text').attr('class', 'as-titel').attr('x', m.l).attr('y', m.t - 1).text('m³');
+
+  const balkBreedte = x.bandwidth();
+  const r = Math.min(4, balkBreedte / 2);
+  svg.append('g').selectAll('path').data(rijen).join('path')
+    .attr('class', 'balk')
+    .attr('d', (d) => {
+      const x0 = x(d.sleutel); const y0 = yM3(0); const y1 = yM3(d.m3 ?? 0);
+      const h = y0 - y1; const rr = Math.min(r, h);
+      return `M${x0},${y0}V${y1 + rr}Q${x0},${y1} ${x0 + rr},${y1}H${x0 + balkBreedte - rr}Q${x0 + balkBreedte},${y1} ${x0 + balkBreedte},${y1 + rr}V${y0}Z`;
+    });
+
+  // paneel 2: temperatuur
+  let yT;
+  if (heeftTemp) {
+    const top2 = m.t + hBoven + tussen;
+    const metT = rijen.filter((d) => d.temp_gem !== null);
+    yT = d3.scaleLinear()
+      .domain([Math.min(0, d3.min(metT, (d) => d.temp_min ?? d.temp_gem)), d3.max(metT, (d) => d.temp_max ?? d.temp_gem)]).nice()
+      .range([top2 + hOnder, top2]);
+    svg.append('g').attr('class', 'as as-y').attr('transform', `translate(${m.l},0)`)
+      .call(d3.axisLeft(yT).ticks(4).tickSize(-(breedte - m.l - m.r)).tickFormat((v) => `${v}°`))
+      .call((g) => g.select('.domain').remove());
+    svg.append('text').attr('class', 'as-titel').attr('x', m.l).attr('y', top2 - 4).text('°C buiten');
+    const midden = (d) => x(d.sleutel) + balkBreedte / 2;
+    if (metT.some((d) => d.temp_min !== null && d.temp_max !== null)) {
+      svg.append('path').datum(metT.filter((d) => d.temp_min !== null && d.temp_max !== null))
+        .attr('class', 'band')
+        .attr('d', d3.area().x(midden).y0((d) => yT(d.temp_min)).y1((d) => yT(d.temp_max)));
+    }
+    svg.append('path').datum(rijen).attr('class', 'lijn temp')
+      .attr('d', d3.line().defined((d) => d.temp_gem !== null).x(midden).y((d) => yT(d.temp_gem)));
+    if (yT.domain()[0] < 0) {
+      svg.append('line').attr('class', 'nul').attr('x1', m.l).attr('x2', breedte - m.r).attr('y1', yT(0)).attr('y2', yT(0));
+    }
+  }
+
+  svg.append('g').attr('class', 'as as-x').attr('transform', `translate(0,${hoogte - m.b})`)
+    .call(d3.axisBottom(x).tickValues(tickWaarden).tickFormat(kortLabel).tickSizeOuter(0));
+
+  // hover: kolom over de volle hoogte, groter dan de staaf
+  const markering = svg.append('rect').attr('class', 'hover-kolom').attr('y', m.t)
+    .attr('height', hoogte - m.t - m.b).attr('width', Math.max(1, balkBreedte)).style('opacity', 0);
+  svg.append('g').selectAll('rect').data(rijen).join('rect')
+    .attr('class', 'raak').attr('x', (d) => x(d.sleutel) - x.step() * x.paddingInner() / 2)
+    .attr('width', x.step()).attr('y', m.t).attr('height', hoogte - m.t - m.b)
+    .on('mousemove', (event, d) => {
+      markering.attr('x', x(d.sleutel)).style('opacity', 1);
+      const regels = [[periodeLabel(d.sleutel, soort)], ['Gas', `${fmt.m3(d.m3)} m³`]];
+      if (d.temp_gem !== null) regels.push(['Gem. temp.', fmt.temp(d.temp_gem)]);
+      if (d.temp_min !== null && d.temp_max !== null) regels.push(['Nacht – dag', `${fmt.temp(d.temp_min)} – ${fmt.temp(d.temp_max)}`]);
+      if (soort !== 'dag') regels.push(['Dagen', String(d.dagen)]);
+      if (d.euro !== null) regels.push(['Kosten (markt)', fmt.euro(d.euro)]);
+      toonTip(event, regels);
+    })
+    .on('mouseleave', () => { markering.style('opacity', 0); verbergTip(); });
+}
+
+const METRIEK = {
+  m3: { titel: 'm³', fmt: fmt.m3 },
+  m3_per_graaddag: { titel: 'm³ per graaddag', fmt: fmt.eff },
+  temp_gem: { titel: 'Gem. temp. (°C)', fmt: fmt.temp },
+  euro: { titel: '€ (marktprijs)', fmt: fmt.euro },
+};
+
+/** Elke lijn is een jaar; x = kalendermaand. */
+export function maandLijnen(container, permaand, metriek, eersteJaar, minDagen) {
+  const root = d3.select(container);
+  root.selectAll('*').remove();
+  const bruikbaar = permaand.filter((r) => r.dagen >= minDagen && r[metriek] !== null);
+  if (!bruikbaar.length) { leeg(container, 'Geen gegevens voor deze maatstaf.'); return []; }
+  const jaren = d3.groups(bruikbaar, (r) => r.jaar);
+  const { breedte } = maat(container);
+  const hoogte = 300; const m = { l: 56, r: 16, t: 14, b: 28 };
+  const svg = root.append('svg').attr('viewBox', `0 0 ${breedte} ${hoogte}`).attr('width', '100%')
+    .attr('role', 'img').attr('aria-label', `${METRIEK[metriek].titel} per maand, per jaar`);
+  const x = d3.scalePoint().domain(d3.range(1, 13)).range([m.l, breedte - m.r]).padding(0.3);
+  const ext = d3.extent(bruikbaar, (r) => r[metriek]);
+  const y = d3.scaleLinear().domain([Math.min(0, ext[0]), ext[1]]).nice().range([hoogte - m.b, m.t]);
+  svg.append('g').attr('class', 'as as-y').attr('transform', `translate(${m.l},0)`)
+    .call(d3.axisLeft(y).ticks(5).tickSize(-(breedte - m.l - m.r)).tickFormat(metriek === 'm3_per_graaddag' ? nl.format('.2f') : nl.format(',.0f')))
+    .call((g) => g.select('.domain').remove());
+  svg.append('g').attr('class', 'as as-x').attr('transform', `translate(0,${hoogte - m.b})`)
+    .call(d3.axisBottom(x).tickFormat((mm) => MAANDEN_KORT[mm - 1]).tickSizeOuter(0));
+  svg.append('text').attr('class', 'as-titel').attr('x', m.l).attr('y', m.t - 4).text(METRIEK[metriek].titel);
+
+  for (const [jaar, rijen] of jaren) {
+    const kleur = jaarKleur(jaar, eersteJaar);
+    rijen.sort((a, b) => a.maand - b.maand);
+    svg.append('path').datum(rijen).attr('class', 'lijn').style('stroke', kleur)
+      .attr('d', d3.line().defined((_, i, arr) => true).x((r) => x(r.maand)).y((r) => y(r[metriek])));
+    svg.append('g').selectAll('circle').data(rijen).join('circle')
+      .attr('class', 'punt').attr('r', 4).attr('cx', (r) => x(r.maand)).attr('cy', (r) => y(r[metriek]))
+      .style('fill', kleur);
+  }
+  // hover per maand: alle jaren onder elkaar
+  const perMaand = d3.group(bruikbaar, (r) => r.maand);
+  svg.append('g').selectAll('rect').data(d3.range(1, 13)).join('rect')
+    .attr('class', 'raak').attr('x', (mm) => x(mm) - x.step() / 2).attr('width', x.step())
+    .attr('y', m.t).attr('height', hoogte - m.t - m.b)
+    .on('mousemove', (event, mm) => {
+      const rijen = (perMaand.get(mm) || []).slice().sort((a, b) => a.jaar - b.jaar);
+      toonTip(event, [[MAANDEN_KORT[mm - 1]], ...rijen.map((r) => [String(r.jaar), METRIEK[metriek].fmt(r[metriek])])]);
+    })
+    .on('mouseleave', verbergTip);
+  return jaren.map(([j]) => j);
+}
+
+/** Spreiding: elke stip een dag. Gekozen jaar in kleur, de rest grijs. */
+export function spreiding(container, dagen, gekozenJaar) {
+  const root = d3.select(container);
+  root.selectAll('*').remove();
+  const punten = dagen.filter((d) => d.temp_gem !== null && d.m3 !== null);
+  if (!punten.length) { leeg(container, 'Geen temperatuurgegevens in je bestand.'); return; }
+  const { breedte } = maat(container);
+  const hoogte = 300; const m = { l: 48, r: 16, t: 14, b: 34 };
+  const svg = root.append('svg').attr('viewBox', `0 0 ${breedte} ${hoogte}`).attr('width', '100%')
+    .attr('role', 'img').attr('aria-label', 'Gasverbruik per dag tegen gemiddelde buitentemperatuur');
+  const x = d3.scaleLinear().domain(d3.extent(punten, (d) => d.temp_gem)).nice().range([m.l, breedte - m.r]);
+  const y = d3.scaleLinear().domain([0, d3.max(punten, (d) => d.m3)]).nice().range([hoogte - m.b, m.t]);
+  svg.append('g').attr('class', 'as as-y').attr('transform', `translate(${m.l},0)`)
+    .call(d3.axisLeft(y).ticks(5).tickSize(-(breedte - m.l - m.r))).call((g) => g.select('.domain').remove());
+  svg.append('g').attr('class', 'as as-x').attr('transform', `translate(0,${hoogte - m.b})`)
+    .call(d3.axisBottom(x).ticks(8).tickFormat((v) => `${v}°`).tickSizeOuter(0));
+  svg.append('text').attr('class', 'as-titel').attr('x', m.l).attr('y', m.t - 4).text('m³ per dag');
+  svg.append('text').attr('class', 'as-titel').attr('x', breedte - m.r).attr('y', hoogte - 4)
+    .attr('text-anchor', 'end').text('gemiddelde buitentemperatuur');
+
+  const gesorteerd = punten.slice().sort((a, b) => (a.jaar === gekozenJaar) - (b.jaar === gekozenJaar));
+  svg.append('g').selectAll('circle').data(gesorteerd).join('circle')
+    .attr('class', (d) => (gekozenJaar && d.jaar === gekozenJaar ? 'stip gekozen' : 'stip'))
+    .attr('r', 3.5).attr('cx', (d) => x(d.temp_gem)).attr('cy', (d) => y(d.m3))
+    .on('mousemove', (event, d) => toonTip(event, [[periodeLabel(d.datum, 'dag')], ['Gas', `${fmt.m3(d.m3)} m³`], ['Gem. temp.', fmt.temp(d.temp_gem)]]))
+    .on('mouseleave', verbergTip);
+}

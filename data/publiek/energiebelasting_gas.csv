@@ -1,0 +1,7 @@
+# fix-1: energiebelasting gas per m3 incl. btw (eerste schijf), zoals gebruikt in het gasdashboard. 2022 = EB 0,36322 + ODE 0,0865, 9% btw.
+jaar,eb_m3_incl_btw,opmerking
+2022,0.4902,incl. ODE; btw 9%
+2023,0.5927,
+2024,0.7054,
+2025,0.6995,
+2026,0.7268,

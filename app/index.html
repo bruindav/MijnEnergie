@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<!-- fix-1: eerste versie van de MijnEnergie-webapp (tabblad Verbruik + Gegevens). -->
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <title>MijnEnergie</title>
+  <link rel="stylesheet" href="css/style.css">
+  <script src="vendor/d3.v7.9.0.min.js" defer></script>
+  <script type="module" src="js/app.js"></script>
+</head>
+<body>
+<div class="app">
+  <header class="kop">
+    <h1>MijnEnergie</h1>
+    <p class="lead" id="samenvatting">Houd je energieverbruik bij en vergelijk het met andere periodes en het weer.</p>
+    <p class="muted" id="dekking"></p>
+  </header>
+
+  <nav class="tabs" role="tablist" aria-label="Onderdelen">
+    <button type="button" role="tab" id="tab-verbruik" aria-controls="paneel-verbruik" aria-selected="true">Verbruik</button>
+    <button type="button" role="tab" id="tab-gasprijs" aria-controls="paneel-gasprijs" aria-selected="false">Gasprijs</button>
+    <button type="button" role="tab" id="tab-gegevens" aria-controls="paneel-gegevens" aria-selected="false">Gegevens</button>
+  </nav>
+
+  <!-- ===================== Verbruik ===================== -->
+  <section id="paneel-verbruik" role="tabpanel" aria-labelledby="tab-verbruik">
+    <div class="card leeg" id="geen-data" hidden>
+      <h2>Nog geen gegevens</h2>
+      <p>Laad je verbruik per dag in via <b>Gegevens</b>, of bekijk eerst de voorbeelddata.</p>
+      <div class="bar">
+        <button type="button" class="knop primair" data-actie="naar-gegevens">Gegevens inladen</button>
+        <button type="button" class="knop" data-actie="voorbeeld">Voorbeelddata bekijken</button>
+      </div>
+    </div>
+
+    <div id="met-data" hidden>
+      <details class="fold" open>
+        <summary><h2>Kerncijfers <span id="kern-jaar"></span></h2></summary>
+        <div class="tiles" id="tegels"></div>
+        <p class="muted" id="kern-uitleg"></p>
+      </details>
+
+      <details class="card fold" open>
+        <summary><h2>Verbruik en temperatuur per periode</h2></summary>
+        <div class="bar">
+          <div class="seg" role="group" aria-label="Periode" id="kies-soort">
+            <button type="button" data-waarde="dag">Dag</button>
+            <button type="button" data-waarde="week">Week</button>
+            <button type="button" data-waarde="maand" class="aan" aria-pressed="true">Maand</button>
+            <button type="button" data-waarde="jaar">Jaar</button>
+          </div>
+          <select id="kies-jaar" aria-label="Jaar"></select>
+        </div>
+        <div class="chart" id="grafiek-periode"></div>
+        <div class="legend">
+          <span><i class="sw sw-gas"></i>Gasverbruik (m³)</span>
+          <span><i class="sw sw-temp"></i>Gem. temperatuur</span>
+          <span><i class="sw sw-band"></i>Nacht (min) tot dag (max)</span>
+        </div>
+      </details>
+
+      <details class="card fold" open>
+        <summary><h2>Zelfde maand, verschillende jaren</h2></summary>
+        <p class="muted">Elke lijn is een jaar. Kies <b>m³ per graaddag</b> om het weer weg te rekenen: dan zie je of je echt zuiniger stookte.</p>
+        <div class="bar">
+          <div class="seg" role="group" aria-label="Maatstaf" id="kies-metriek">
+            <button type="button" data-waarde="m3" class="aan" aria-pressed="true">m³</button>
+            <button type="button" data-waarde="m3_per_graaddag">m³ per graaddag</button>
+            <button type="button" data-waarde="temp_gem">Gem. temp.</button>
+            <button type="button" data-waarde="euro">€</button>
+          </div>
+        </div>
+        <div class="chart" id="grafiek-maanden"></div>
+        <div class="legend" id="legenda-jaren"></div>
+        <p class="muted">Maanden met minder dan 25 meetdagen worden weggelaten.</p>
+      </details>
+
+      <details class="card fold" open>
+        <summary><h2>Eén maand naast elkaar</h2></summary>
+        <div class="bar"><select id="kies-maand" aria-label="Maand"></select></div>
+        <div class="tw">
+          <table id="tabel-maand">
+            <thead><tr><th>Jaar</th><th>Dagen</th><th>m³</th><th>vs vorig jaar</th><th>€</th><th>Gem. °C</th><th>Graaddagen</th><th>m³/graaddag</th><th>Nacht</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </details>
+
+      <details class="card fold" open>
+        <summary><h2>Per jaar</h2></summary>
+        <p class="muted" id="jaren-uitleg"></p>
+        <div class="tw">
+          <table id="tabel-jaar">
+            <thead><tr><th>Jaar</th><th>Dagen</th><th>m³</th><th>€</th><th>Gem. °C</th><th>Nacht °C</th><th>Dag °C</th><th>Graaddagen</th><th>m³/graaddag</th><th>Nacht</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </details>
+
+      <details class="card fold" open>
+        <summary><h2>Hoe kouder, hoe meer gas</h2></summary>
+        <p class="muted">Elke stip is een dag: gemiddelde buitentemperatuur tegen gasverbruik. Het gekozen jaar is gekleurd. Boven ongeveer 16 °C blijven alleen warm water en koken over.</p>
+        <div class="bar"><select id="kies-jaar-spreiding" aria-label="Jaar uitlichten"></select></div>
+        <div class="chart" id="grafiek-spreiding"></div>
+      </details>
+    </div>
+  </section>
+
+  <!-- ===================== Gasprijs ===================== -->
+  <section id="paneel-gasprijs" role="tabpanel" aria-labelledby="tab-gasprijs" hidden>
+    <div class="card leeg">
+      <h2>Gasprijs volgt in de volgende versie</h2>
+      <p>Hier komen de actuele gasprijs en de vergelijking van je dynamische contract met een vast contract (CBS-gemiddelde of je eigen tarief).</p>
+    </div>
+  </section>
+
+  <!-- ===================== Gegevens ===================== -->
+  <section id="paneel-gegevens" role="tabpanel" aria-labelledby="tab-gegevens" hidden>
+    <div class="card">
+      <h2>Verbruik inladen</h2>
+      <p class="muted">Kies een CSV met één regel per dag. Verplichte kolommen: <code>datum</code> (JJJJ-MM-DD) en <code>m3</code>. Optioneel: <code>m3_dag</code>, <code>m3_nacht</code>, <code>euro</code>, <code>temp_gem</code>, <code>temp_min</code>, <code>temp_max</code>, <code>geschat_uren</code>. Zo'n bestand maak je met de scripts in de map <code>scripts/</code> van de repo.</p>
+      <div class="bar">
+        <label class="knop primair bestand">CSV kiezen<input type="file" id="in-csv" accept=".csv,text/csv"></label>
+        <button type="button" class="knop" data-actie="voorbeeld">Voorbeelddata laden</button>
+      </div>
+      <p class="melding" id="melding-import" role="status" aria-live="polite"></p>
+    </div>
+
+    <div class="card">
+      <h2>Opslag en backup</h2>
+      <p class="muted">Je gegevens staan <b>alleen in deze browser op dit apparaat</b>. Er gaat niets naar een server. Maak af en toe een backup: als je de browsergegevens wist, ben je ze anders kwijt.</p>
+      <dl class="status" id="opslag-status"></dl>
+      <div class="bar">
+        <button type="button" class="knop" id="knop-backup">Backup downloaden</button>
+        <label class="knop bestand">Backup terugzetten<input type="file" id="in-backup" accept=".json,application/json"></label>
+        <button type="button" class="knop gevaar" id="knop-wis">Alles wissen</button>
+      </div>
+      <p class="melding" id="melding-opslag" role="status" aria-live="polite"></p>
+    </div>
+  </section>
+
+  <footer class="voet muted">MijnEnergie · fix-1 · Graaddagen = max(0, 18 − gem. temperatuur). Zie <code>docs/rekenregels.md</code>.</footer>
+</div>
+</body>
+</html>
