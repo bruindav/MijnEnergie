@@ -381,3 +381,64 @@ export function voordeelStaven(container, rijen, soort) {
     })
     .on('mouseleave', () => { markering.style('opacity', 0); verbergTip(); });
 }
+
+// ---------- fix-14: Kosten ----------
+/**
+ * Gestapelde staven per maand (onderdelen in vaste volgorde; negatieve onderdelen onder de nul)
+ * met een stippellijn voor de kosten bij een vast tarief. Eén y-as in euro's.
+ */
+export function kostenStaven(container, rijen, onderdelen, { metVast = true } = {}) {
+  const root = d3.select(container);
+  root.selectAll('*').remove();
+  if (!rijen.length) { leeg(container, 'Geen gegevens voor deze selectie.'); return; }
+  const { breedte } = maat(container);
+  const h = 300;
+  const m = { l: 56, r: 12, t: 16, b: 28 };
+  const svg = root.append('svg').attr('viewBox', `0 0 ${breedte} ${h}`).attr('width', '100%')
+    .attr('role', 'img').attr('aria-label', 'Kosten per maand, opgebouwd uit onderdelen');
+  const velden = onderdelen.map((o) => o.veld);
+  const reeks = d3.stack().keys(velden).offset(d3.stackOffsetDiverging)(rijen);
+  const x = d3.scaleBand().domain(rijen.map((r) => r.sleutel)).range([m.l, breedte - m.r]).paddingInner(0.2);
+  const laag = Math.min(0, d3.min(reeks, (s) => d3.min(s, (p) => p[0])));
+  const hoog = Math.max(d3.max(reeks, (s) => d3.max(s, (p) => p[1])), metVast ? d3.max(rijen, (r) => r.vastTotaal) : 0);
+  const y = d3.scaleLinear().domain([laag, hoog || 1]).nice().range([h - m.b, m.t]);
+  svg.append('g').attr('class', 'as as-y').attr('transform', `translate(${m.l},0)`)
+    .call(d3.axisLeft(y).ticks(5).tickSize(-(breedte - m.l - m.r)).tickFormat((v) => nl.format('$,.0f')(v)))
+    .call((g) => g.select('.domain').remove());
+  svg.append('text').attr('class', 'as-titel').attr('x', m.l).attr('y', m.t - 5).text('€ per maand');
+  const bw = x.bandwidth();
+  const kleur = Object.fromEntries(onderdelen.map((o) => [o.veld, css(o.kleur)]));
+  // 2px ruimte tussen segmenten in de kleur van het paneel
+  svg.append('g').selectAll('g').data(reeks).join('g').attr('fill', (s) => kleur[s.key])
+    .selectAll('rect').data((s) => s.filter((p) => Math.abs(y(p[0]) - y(p[1])) > 0.5)).join('rect')
+    .attr('class', 'segment')
+    .attr('x', (p) => x(p.data.sleutel)).attr('width', bw)
+    .attr('y', (p) => Math.min(y(p[0]), y(p[1]))).attr('height', (p) => Math.abs(y(p[0]) - y(p[1])));
+  svg.append('line').attr('class', 'nul-lijn').attr('x1', m.l).attr('x2', breedte - m.r).attr('y1', y(0)).attr('y2', y(0));
+  if (metVast) {
+    const midden = (r) => x(r.sleutel) + bw / 2;
+    svg.append('path').datum(rijen).attr('class', 'lijn vast-lijn')
+      .attr('d', d3.line().x(midden).y((r) => y(r.vastTotaal)));
+    svg.append('g').selectAll('circle').data(rijen).join('circle').attr('class', 'vast-punt')
+      .attr('r', 4).attr('cx', midden).attr('cy', (r) => y(r.vastTotaal));
+  }
+  const { tickWaarden, kortLabel } = tijdAs(rijen, 'maand', breedte);
+  svg.append('g').attr('class', 'as as-x').attr('transform', `translate(0,${h - m.b})`)
+    .call(d3.axisBottom(x).tickValues(tickWaarden).tickFormat(kortLabel).tickSizeOuter(0))
+    .call((g) => g.select('.domain').remove());
+  const markering = svg.append('rect').attr('class', 'hover-kolom').attr('y', m.t)
+    .attr('height', h - m.t - m.b).attr('width', bw).style('opacity', 0);
+  svg.append('g').selectAll('rect').data(rijen).join('rect').attr('class', 'raak')
+    .attr('x', (r) => x(r.sleutel) - x.step() * x.paddingInner() / 2).attr('width', x.step())
+    .attr('y', m.t).attr('height', h - m.t - m.b)
+    .on('mousemove', (event, r) => {
+      markering.attr('x', x(r.sleutel)).style('opacity', 1);
+      const regels = [[periodeLabel(r.sleutel, 'maand')]];
+      for (const o of onderdelen) if (Math.abs(r[o.veld]) >= 0.005) regels.push([o.kort, fmt.euro(r[o.veld])]);
+      regels.push(['Totaal', fmt.euro(r.totaal)]);
+      if (metVast) regels.push(['Bij vast tarief', fmt.euro(r.vastTotaal)]);
+      if (!r.volledig) regels.push(['Dagen met data', String(r.dagen)]);
+      toonTip(event, regels);
+    })
+    .on('mouseleave', () => { markering.style('opacity', 0); verbergTip(); });
+}

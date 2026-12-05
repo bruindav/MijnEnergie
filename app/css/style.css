@@ -202,3 +202,17 @@ h1 .logo { width: 1.15em; height: 1.15em; vertical-align: -0.18em; margin-right:
 .adres-form input { font: inherit; font-size: 1rem; padding: 8px 10px; border: 1px solid var(--rand); border-radius: 8px; background: var(--panel); color: var(--tekst); width: 100%; }
 .adres-form .bar { margin: 0; }
 .adres-form .rechts { margin-left: auto; }
+/* fix-14: tabblad Kosten */
+.segment { stroke: var(--panel); stroke-width: 1; }
+.vast-lijn { stroke: var(--tekst); stroke-dasharray: 5 4; stroke-width: 2; }
+.vast-punt { fill: var(--tekst); stroke: var(--panel); stroke-width: 2; }
+.sw-vast { height: 0; border-top: 2px dashed var(--tekst); border-radius: 0; background: none; width: 16px; }
+.sw-k1 { background: var(--serie-1); } .sw-k2 { background: var(--serie-2); } .sw-k3 { background: var(--serie-3); }
+.sw-k4 { background: var(--serie-4); } .sw-k5 { background: var(--serie-5); } .sw-k6 { background: var(--serie-6); }
+.kosten-velden { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px 18px; margin-top: 10px; }
+.kosten-velden fieldset { border: 1px solid var(--rand); border-radius: 8px; padding: 10px 12px; margin: 0; display: grid; gap: 8px; }
+.kosten-velden legend { font-weight: 600; font-size: 0.9rem; padding: 0 4px; }
+.kosten-velden label { display: grid; gap: 4px; font-size: 0.85rem; color: var(--tekst-2); }
+.kosten-velden input[type="number"] { font: inherit; padding: 6px 8px; border: 1px solid var(--rand); border-radius: 8px; background: var(--panel); color: var(--tekst); width: 100%; }
+.kosten-velden .vinkje { display: flex; gap: 8px; align-items: center; color: var(--tekst); }
+td.totaal, th.totaal { font-weight: 600; }

@@ -1,4 +1,4 @@
-<!-- fix-1, bijgewerkt in fix-2 t/m fix-13 -->
+<!-- fix-1, bijgewerkt in fix-2 t/m fix-14 -->
 # Ontwerp MijnEnergie
 
 ## Doel
@@ -104,4 +104,5 @@ De repo is publiek. Daarom staat er **geen** eigen verbruiksdata, EAN-code of kl
 | fix-11 | actuele gasprijs ook als totaalprijs (incl. opslag, energiebelasting en btw), ook als lijn in de grafiek |
 | fix-12 | weerlocatie per adres (plaats of postcode) en temperaturen opnieuw ophalen |
 | fix-13 | adressenblok overzichtelijker; temperaturen ook bij exports met dagen in de toekomst; toekomstige en lege beginperiode weglaten |
+| fix-14 | tabblad Kosten: kosten per maand naar onderdeel (verbruik, opslag, energiebelasting, vaste kosten, vermindering, btw) en vergelijking met vast tarief; tarieven per adres |
 | later | stroom en P1, historie van dagprijzen, afweging hybride warmtepomp |

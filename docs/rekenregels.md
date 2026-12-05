@@ -1,4 +1,4 @@
-<!-- fix-1, bijgewerkt in fix-5, fix-6, fix-9, fix-12 en fix-13 -->
+<!-- fix-1, bijgewerkt in fix-5, fix-6, fix-9, fix-12, fix-13 en fix-14 -->
 # Rekenregels
 
 Overgenomen uit het eerdere gasdashboard. De app en de scripts volgen deze regels.
@@ -31,6 +31,17 @@ Overgenomen uit het eerdere gasdashboard. De app en de scripts volgen deze regel
 - **Actuele dagprijs (fix-9):** kale marktprijs per gasdag (06:00–06:00) per m³ excl. btw, gemiddeld over de uren; in de app incl. btw = × 1,21. De publicatie-workflow haalt elke ochtend de laatste 60 dagen op (`scripts/haal_dagprijzen.py`, bron EnergyZero, reserve easyEnergy) en zet ze in `data/dagprijzen.json` naast de app. Lukt dat niet, dan toont de app "niet beschikbaar".
 - **Prijzen per periode (fix-9):** alleen dagen met kosten én verbruik. Kale marktprijs = Σ€ ÷ Σm³. Vast tarief (CBS) = verbruiksgewogen gemiddelde van de maandtarieven. Jouw prijs = kale marktprijs + opslag. Bij totaalprijs komt de (verbruiksgewogen) energiebelasting bij beide; het voordeel verandert daardoor niet.
 - **Gemiddelde gasprijs bij de kerncijfers (fix-9):** de info-knop bij "Gaskosten (marktprijs)" toont Σ€ ÷ Σm³ van die periode en wat er wel (btw) en niet (opslag, energiebelasting, netbeheer, vaste kosten) in zit.
+
+## Kosten per maand (fix-14)
+Per dag berekend en per maand opgeteld. Alle onderdelen excl. btw; de btw is een apart onderdeel (21%, juli t/m december 2022: 9%).
+- **Verbruik gas:** marktprijskosten uit de export ÷ (1 + btw). Dagen zonder marktprijs (meterstanden) krijgen geen leveringskosten, ook niet in de vergelijking.
+- **Opslag gas:** m³ × opslag (instelling bij Gasprijs) ÷ (1 + btw).
+- **Verbruik stroom:** netto kWh (verbruik − teruglevering, saldering per dag benaderd) × leveringstarief van het adres ÷ (1 + btw).
+- **Energiebelasting:** gas uit `energiebelasting_gas.csv`, stroom uit `energiebelasting_stroom.csv` (per kWh, netto).
+- **Vaste kosten:** vastrecht + netbeheer per maand (instelling per adres), naar rato van de dagen met data.
+- **Vermindering energiebelasting:** per elektriciteitsaansluiting per jaar (tabel), naar rato per dag, alleen bij stroomdata en als het vinkje aan staat. 2022 staat niet in de tabel.
+- **Bij vast tarief:** dezelfde opbouw, maar levering gas = m³ × vast tarief (CBS-gemiddelde of eigen tarief, zie Gasprijs) en levering stroom = kWh × vast stroomtarief van het adres; geen opslag.
+- Tarieven en vaste kosten zijn per adres opgeslagen (in de adreslijst, lokaal of in Firestore).
 
 ## Bekende beperkingen
 - Het prijsplafond van 2023 (€1,45/m³ tot 1.200 m³) zit niet in de vergelijking, dus het voordeel over 2023 is waarschijnlijk iets overschat.

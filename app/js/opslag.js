@@ -19,6 +19,7 @@
 
 import { controleer, DRAGERS } from './drager.js';
 import { schoneLocatie } from './temperatuur.js'; // fix-12
+import { schoneKosten } from './kosten.js'; // fix-14
 
 export const DATASETS = Object.values(DRAGERS).map((d) => d.dataset);
 
@@ -49,7 +50,9 @@ export function schoneAdressen(lijst) {
     if (!a || !ADRES_ID_RE.test(String(a.id)) || gezien.has(a.id)) continue;
     const naam = schoneNaam(a.naam) || (a.id === HOOFDADRES ? 'Mijn adres' : 'Adres');
     const locatie = schoneLocatie(a.locatie); // fix-12: plek voor het weer, optioneel
-    uit.push(locatie ? { id: a.id, naam, locatie } : { id: a.id, naam });
+    const adres = locatie ? { id: a.id, naam, locatie } : { id: a.id, naam };
+    if (a.kosten) adres.kosten = schoneKosten(a.kosten); // fix-14: tarieven en vaste kosten van dit adres
+    uit.push(adres);
     gezien.add(a.id);
   }
   if (!gezien.has(HOOFDADRES)) uit.unshift({ ...STANDAARD_ADRESSEN[0] });

@@ -1,0 +1,8 @@
+# fix-14: energiebelasting elektriciteit per kWh (eerste schijf) incl. btw, en de vermindering energiebelasting per elektriciteitsaansluiting per jaar incl. btw.
+# Bronnen: ANWB (tarieven 2023-2026, vermindering 2025-2026), CBS "De energierekening januari 2024" (vermindering 2023: 597, 2024: 631). 2022 = EB 0,03679 + ODE 0,0305 excl. btw; btw jan-jun 21%, jul-dec 9% (hier met 21%); vermindering 2022 niet opgenomen.
+jaar,eb_kwh_incl_btw,vermindering_incl_btw,opmerking
+2022,0.0814,,incl. ODE; vermindering onbekend
+2023,0.15246,596.86,
+2024,0.13165,631.39,
+2025,0.12286,635.19,
+2026,0.11085,628.96,
