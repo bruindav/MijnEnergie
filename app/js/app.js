@@ -1,0 +1,329 @@
+// fix-1: koppelt gegevens, berekeningen en grafieken aan de pagina.
+// Veiligheid: gebruikersdata komt alleen via textContent / d3 .text() op de pagina, nooit via innerHTML.
+/* global d3 */
+import { leesBestand, leesCsv, dekking, kaleRijen, controleerRijen } from './data.js';
+import { perPeriode, kerncijfers, maandOverJaren, volleJaren, MIN_DAGEN_MAAND } from './bereken.js';
+import { periodeGrafiek, maandLijnen, spreiding, jaarKleur, fmt } from './grafieken.js';
+import { LokaleOpslag, exporteerBackup, leesBackup } from './opslag.js';
+
+const MAANDEN = ['januari', 'februari', 'maart', 'april', 'mei', 'juni', 'juli', 'augustus', 'september', 'oktober', 'november', 'december'];
+const $ = (id) => document.getElementById(id);
+
+const opslag = new LokaleOpslag();
+const staat = {
+  dagen: [],
+  bron: null,
+  bijgewerkt: null,
+  soort: 'maand',
+  jaar: '',
+  metriek: 'm3',
+  maand: null,
+  jaarSpreiding: null,
+};
+
+// ---------- hulpjes ----------
+function el(tag, tekst, klasse) {
+  const e = document.createElement(tag);
+  if (tekst !== undefined && tekst !== null) e.textContent = tekst;
+  if (klasse) e.className = klasse;
+  return e;
+}
+function melding(id, tekst, soort = '') {
+  const m = $(id);
+  m.textContent = tekst;
+  m.className = `melding ${soort}`;
+}
+function datumNL(s) {
+  return new Date(`${s}T12:00:00Z`).toLocaleDateString('nl-NL', { day: 'numeric', month: 'long', year: 'numeric' });
+}
+function vulSelect(select, opties, waarde) {
+  select.replaceChildren(...opties.map(([w, t]) => {
+    const o = el('option', t); o.value = w; if (String(w) === String(waarde)) o.selected = true; return o;
+  }));
+}
+function segment(id, sleutel) {
+  $(id).addEventListener('click', (e) => {
+    const knop = e.target.closest('button[data-waarde]');
+    if (!knop) return;
+    for (const b of $(id).querySelectorAll('button')) {
+      const aan = b === knop; b.classList.toggle('aan', aan); b.setAttribute('aria-pressed', String(aan));
+    }
+    staat[sleutel] = knop.dataset.waarde;
+    teken();
+  });
+}
+
+// ---------- tabbladen ----------
+const TABS = ['verbruik', 'gasprijs', 'gegevens'];
+function kiesTab(naam) {
+  for (const t of TABS) {
+    const aan = t === naam;
+    $(`tab-${t}`).setAttribute('aria-selected', String(aan));
+    $(`paneel-${t}`).hidden = !aan;
+  }
+  if (naam === 'verbruik') teken(); // grafieken hebben de breedte van een zichtbaar paneel nodig
+}
+
+// ---------- gegevens laden ----------
+async function zetGegevens(dagen, bron, bewaren = true) {
+  staat.dagen = dagen;
+  staat.bron = bron;
+  const jaren = [...new Set(dagen.map((d) => d.jaar))];
+  staat.jaar = '';
+  staat.jaarSpreiding = jaren[jaren.length - 1];
+  staat.maand = dagen[dagen.length - 1].maand;
+  if (bewaren) {
+    await opslag.bewaar('gas_dagen', { bron, rijen: kaleRijen(dagen) });
+  }
+  const opgeslagen = await opslag.laad();
+  staat.bijgewerkt = opgeslagen?.gas_dagen?.bijgewerkt ?? null;
+  vulKeuzes();
+  toonStatus();
+  teken();
+}
+
+async function laadVoorbeeld() {
+  try {
+    const antwoord = await fetch('voorbeelddata/voorbeeld_gas_per_dag.csv');
+    if (!antwoord.ok) throw new Error('Voorbeelddata niet gevonden.');
+    const { dagen } = leesCsv(await antwoord.text());
+    await zetGegevens(dagen, 'Voorbeelddata (verzonnen verbruik, echte KNMI-temperaturen)');
+    melding('melding-import', `Voorbeelddata geladen: ${dagen.length} dagen.`, 'ok');
+    kiesTab('verbruik');
+  } catch (fout) {
+    melding('melding-import', fout.message, 'fout');
+  }
+}
+
+// ---------- weergave ----------
+function vulKeuzes() {
+  const jaren = [...new Set(staat.dagen.map((d) => d.jaar))];
+  vulSelect($('kies-jaar'), [['', 'Alle jaren'], ...jaren.map((j) => [j, String(j)])], staat.jaar);
+  vulSelect($('kies-jaar-spreiding'), [['', 'Geen jaar uitlichten'], ...jaren.map((j) => [j, String(j)])], staat.jaarSpreiding);
+  vulSelect($('kies-maand'), MAANDEN.map((m, i) => [i + 1, m]), staat.maand);
+}
+
+function toonStatus() {
+  const heeft = staat.dagen.length > 0;
+  $('geen-data').hidden = heeft;
+  $('met-data').hidden = !heeft;
+  const status = $('opslag-status');
+  status.replaceChildren();
+  const rij = (k, v) => { status.append(el('dt', k), el('dd', v)); };
+  rij('Opslag', opslag.naam);
+  if (!heeft) {
+    rij('Gegevens', 'geen');
+    $('dekking').textContent = '';
+    $('samenvatting').textContent = 'Houd je energieverbruik bij en vergelijk het met andere periodes en het weer.';
+    return;
+  }
+  const dk = dekking(staat.dagen);
+  rij('Bron', staat.bron || 'onbekend');
+  rij('Periode', `${datumNL(dk.eerste)} t/m ${datumNL(dk.laatste)} (${dk.aantal} dagen)`);
+  if (staat.bijgewerkt) rij('Laatst opgeslagen', new Date(staat.bijgewerkt).toLocaleString('nl-NL'));
+
+  const delen = [`Meetperiode ${datumNL(dk.eerste)} t/m ${datumNL(dk.laatste)}.`];
+  if (dk.ontbrekend.length) delen.push(`${dk.ontbrekend.length} ${dk.ontbrekend.length === 1 ? 'dag ontbreekt' : 'dagen ontbreken'} (${dk.ontbrekend.slice(0, 3).map(datumNL).join(', ')}${dk.ontbrekend.length > 3 ? ', …' : ''}).`);
+  if (dk.geschat.length) delen.push(`${dk.geschat.length} dagen bevatten door de leverancier geschatte uren.`);
+  if (!dk.heeftTemp) delen.push('Je bestand heeft geen temperaturen, dus graaddagen en temperatuurgrafieken ontbreken.');
+  $('dekking').textContent = delen.join(' ');
+}
+
+// beterAlsLager: true/false kleurt het verschil groen/rood; null = neutraal (bv. graaddagen: het weer is geen prestatie)
+function tegel(label, waarde, eenheid, verschil, beterAlsLager = true, toelichting = '') {
+  const t = el('div', null, 'card tile');
+  t.append(el('div', label, 'lbl'));
+  const groot = el('div', null, 'big');
+  groot.append(el('span', waarde));
+  if (eenheid) groot.append(el('span', ` ${eenheid}`, 'eenheid'));
+  t.append(groot);
+  if (verschil !== null && verschil !== undefined) {
+    const goed = beterAlsLager ? verschil < 0 : verschil > 0;
+    const klasse = beterAlsLager === null || Math.abs(verschil) < 0.5 ? 'neutraal' : goed ? 'goed' : 'slecht';
+    const pijl = verschil > 0 ? '▲' : verschil < 0 ? '▼' : '';
+    t.append(el('div', `${pijl} ${fmt.pct(verschil)} ${toelichting}`.trim(), `chg ${klasse}`));
+  } else if (toelichting) {
+    t.append(el('div', toelichting, 'chg neutraal'));
+  }
+  return t;
+}
+
+function tekenKerncijfers() {
+  const k = kerncijfers(staat.dagen);
+  const tegels = $('tegels');
+  tegels.replaceChildren();
+  if (!k) {
+    $('kern-jaar').textContent = '';
+    $('kern-uitleg').textContent = 'Er is nog geen volledig kalenderjaar in je gegevens; kerncijfers verschijnen zodra dat er is.';
+    return;
+  }
+  const { nu, vorig, verschil } = k;
+  const tov = vorig ? `t.o.v. ${vorig.jaar}` : '';
+  $('kern-jaar').textContent = `${nu.jaar}`;
+  tegels.append(
+    tegel('Gasverbruik', fmt.m3Heel(nu.m3), 'm³', verschil.m3, true, tov),
+    tegel('Gaskosten (marktprijs)', fmt.euro(nu.euro), '', verschil.euro, true, tov),
+    tegel('Graaddagen', fmt.gd(nu.graaddagen), '', verschil.graaddagen, null, vorig ? `${tov} (hoger = kouder)` : ''),
+    tegel('m³ per graaddag', fmt.eff(nu.m3_per_graaddag), '', verschil.m3_per_graaddag, true, vorig ? `${tov} (gecorrigeerd voor het weer)` : ''),
+  );
+  $('kern-uitleg').textContent = 'Laatste volledige kalenderjaar. Kosten zijn alleen de variabele marktprijs per uur × verbruik (incl. btw), zonder opslag, energiebelasting en vaste kosten.';
+  if (nu.m3 !== null) {
+    const zin = [`In ${nu.jaar} verbruikte je ${fmt.m3Heel(nu.m3)} m³ gas.`];
+    if (vorig && verschil.m3 !== null) zin.push(`Dat is ${fmt.pct(verschil.m3)} ten opzichte van ${vorig.jaar}.`);
+    if (vorig && verschil.m3_per_graaddag !== null) {
+      zin.push(verschil.m3_per_graaddag < 0
+        ? `Gecorrigeerd voor het weer stookte je ${fmt.pct(-verschil.m3_per_graaddag).replace('+', '')} zuiniger.`
+        : `Gecorrigeerd voor het weer stookte je ${fmt.pct(verschil.m3_per_graaddag).replace('+', '')} meer.`);
+    }
+    $('samenvatting').textContent = zin.join(' ');
+  }
+}
+
+function cel(rij, tekst, klasse) { rij.append(el('td', tekst, klasse)); }
+
+function tekenMaandtabel() {
+  const rijen = maandOverJaren(staat.dagen, Number(staat.maand));
+  const tbody = $('tabel-maand').tBodies[0];
+  tbody.replaceChildren();
+  if (!rijen.length) { const r = el('tr'); const c = el('td', 'Geen gegevens voor deze maand.'); c.colSpan = 9; r.append(c); tbody.append(r); return; }
+  for (const r of rijen) {
+    const tr = el('tr');
+    cel(tr, String(r.jaar));
+    cel(tr, String(r.dagen), r.dagen < MIN_DAGEN_MAAND ? 'onvolledig' : '');
+    cel(tr, fmt.m3(r.m3));
+    cel(tr, fmt.pct(r.m3_vs_vorig_pct), r.m3_vs_vorig_pct === null ? '' : r.m3_vs_vorig_pct < 0 ? 'goed' : 'slecht');
+    cel(tr, fmt.euro(r.euro));
+    cel(tr, fmt.temp(r.temp_gem));
+    cel(tr, fmt.gd(r.graaddagen));
+    cel(tr, fmt.eff(r.m3_per_graaddag));
+    cel(tr, r.nacht_pct === null ? '—' : `${Math.round(r.nacht_pct)}%`);
+    tbody.append(tr);
+  }
+}
+
+function tekenJaartabel() {
+  const jaren = perPeriode(staat.dagen, 'jaar');
+  const vol = new Set(volleJaren(jaren).map((j) => j.jaar));
+  const onvolledig = jaren.filter((j) => !vol.has(j.jaar)).map((j) => `${j.jaar} (${j.dagen} dagen)`);
+  $('jaren-uitleg').textContent = onvolledig.length ? `Onvolledige jaren: ${onvolledig.join(', ')}.` : '';
+  const tbody = $('tabel-jaar').tBodies[0];
+  tbody.replaceChildren();
+  for (const r of jaren) {
+    const tr = el('tr', null, vol.has(r.jaar) ? '' : 'onvolledig');
+    cel(tr, String(r.jaar)); cel(tr, String(r.dagen)); cel(tr, fmt.m3Heel(r.m3)); cel(tr, fmt.euro(r.euro));
+    cel(tr, fmt.temp(r.temp_gem)); cel(tr, fmt.temp(r.temp_min)); cel(tr, fmt.temp(r.temp_max));
+    cel(tr, fmt.gd(r.graaddagen)); cel(tr, fmt.eff(r.m3_per_graaddag));
+    cel(tr, r.nacht_pct === null ? '—' : `${Math.round(r.nacht_pct)}%`);
+    tbody.append(tr);
+  }
+}
+
+function teken() {
+  if (!staat.dagen.length || $('paneel-verbruik').hidden || typeof d3 === 'undefined') return;
+  const eersteJaar = staat.dagen[0].jaar;
+  tekenKerncijfers();
+
+  const selectie = staat.jaar ? staat.dagen.filter((d) => d.jaar === Number(staat.jaar)) : staat.dagen;
+  const rijen = staat.soort === 'dag'
+    ? selectie.map((d) => ({ ...d, sleutel: d.datum, dagen: 1 }))
+    : perPeriode(selectie, staat.soort);
+  periodeGrafiek($('grafiek-periode'), rijen, staat.soort);
+
+  const jaren = maandLijnen($('grafiek-maanden'), perPeriode(staat.dagen, 'maand'), staat.metriek, eersteJaar, MIN_DAGEN_MAAND);
+  const legenda = $('legenda-jaren');
+  legenda.replaceChildren(...jaren.map((j) => {
+    const s = el('span'); const sw = el('i', null, 'sw sw-lijn'); sw.style.background = jaarKleur(j, eersteJaar);
+    s.append(sw, document.createTextNode(String(j))); return s;
+  }));
+
+  tekenMaandtabel();
+  tekenJaartabel();
+  spreiding($('grafiek-spreiding'), staat.dagen, staat.jaarSpreiding ? Number(staat.jaarSpreiding) : null);
+}
+
+// ---------- gebeurtenissen ----------
+function koppel() {
+  for (const t of TABS) $(`tab-${t}`).addEventListener('click', () => kiesTab(t));
+  document.addEventListener('click', (e) => {
+    const knop = e.target.closest('[data-actie]');
+    if (!knop) return;
+    if (knop.dataset.actie === 'voorbeeld') laadVoorbeeld();
+    if (knop.dataset.actie === 'naar-gegevens') kiesTab('gegevens');
+  });
+  segment('kies-soort', 'soort');
+  segment('kies-metriek', 'metriek');
+  $('kies-jaar').addEventListener('change', (e) => { staat.jaar = e.target.value; teken(); });
+  $('kies-maand').addEventListener('change', (e) => { staat.maand = Number(e.target.value); tekenMaandtabel(); });
+  $('kies-jaar-spreiding').addEventListener('change', (e) => { staat.jaarSpreiding = e.target.value; teken(); });
+
+  $('in-csv').addEventListener('change', async (e) => {
+    const bestand = e.target.files[0];
+    e.target.value = '';
+    if (!bestand) return;
+    try {
+      const { dagen, waarschuwingen } = await leesBestand(bestand);
+      await zetGegevens(dagen, bestand.name.slice(0, 200));
+      melding('melding-import', [`${dagen.length} ${dagen.length === 1 ? 'dag' : 'dagen'} ingelezen uit ${bestand.name}.`, ...waarschuwingen].join(' '), waarschuwingen.length ? 'let-op' : 'ok');
+    } catch (fout) {
+      melding('melding-import', `Inlezen mislukt: ${fout.message}`, 'fout');
+    }
+  });
+
+  $('knop-backup').addEventListener('click', async () => {
+    if (!staat.dagen.length) { melding('melding-opslag', 'Er zijn nog geen gegevens om te bewaren.', 'let-op'); return; }
+    const blob = await exporteerBackup(opslag);
+    const a = el('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = `mijnenergie-backup-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    melding('melding-opslag', 'Backup gedownload. Bewaar het bestand op een veilige plek.', 'ok');
+  });
+
+  $('in-backup').addEventListener('change', async (e) => {
+    const bestand = e.target.files[0];
+    e.target.value = '';
+    if (!bestand) return;
+    try {
+      const backup = await leesBackup(bestand);
+      const wanneer = backup.gemaakt ? ` van ${new Date(backup.gemaakt).toLocaleString('nl-NL')}` : '';
+      // eslint-disable-next-line no-alert
+      if (staat.dagen.length && !window.confirm(`Backup${wanneer} met ${backup.gas_dagen.aantal} dagen terugzetten? Je huidige gegevens in deze browser worden vervangen.`)) return;
+      const { dagen } = controleerRijen(backup.gas_dagen.rijen);
+      await zetGegevens(dagen, backup.gas_dagen.bron);
+      melding('melding-opslag', `Backup teruggezet: ${dagen.length} dagen.`, 'ok');
+    } catch (fout) {
+      melding('melding-opslag', `Terugzetten mislukt: ${fout.message}`, 'fout');
+    }
+  });
+
+  $('knop-wis').addEventListener('click', async () => {
+    // eslint-disable-next-line no-alert
+    if (!window.confirm('Alle gegevens in deze browser wissen? Dit kan niet ongedaan worden gemaakt. Maak eerst een backup als je ze wilt bewaren.')) return;
+    await opslag.wis();
+    staat.dagen = []; staat.bron = null; staat.bijgewerkt = null;
+    toonStatus();
+    melding('melding-opslag', 'Alle gegevens zijn gewist.', 'ok');
+  });
+
+  let wacht;
+  window.addEventListener('resize', () => { clearTimeout(wacht); wacht = setTimeout(teken, 150); });
+  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', teken);
+}
+
+async function start() {
+  koppel();
+  const opgeslagen = await opslag.laad();
+  const gas = opgeslagen?.gas_dagen;
+  if (gas?.rijen) {
+    try {
+      const { dagen } = controleerRijen(gas.rijen);
+      await zetGegevens(dagen, gas.bron, false);
+      return;
+    } catch { /* beschadigde opslag: begin leeg */ }
+  }
+  toonStatus();
+}
+
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
+else start();

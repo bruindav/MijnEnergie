@@ -1,0 +1,10 @@
+# fix-1: eigen verbruiksdata hoort NIET in deze (publieke) repo.
+data/prive/
+*.xlsx
+*.xls
+dagen_oud.json
+dagen_nieuw.json
+gasverbruik_per_dag.csv
+mijnenergie-backup-*.json
+__pycache__/
+.DS_Store

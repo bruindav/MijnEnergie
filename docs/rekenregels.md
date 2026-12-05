@@ -1,0 +1,24 @@
+<!-- fix-1 -->
+# Rekenregels
+
+Overgenomen uit het eerdere gasdashboard. De app en de scripts volgen deze regels.
+
+## Verbruik
+- **Dag/nacht:** dag = 07:00–23:00, nacht = 23:00–07:00 (uur van het tijdstip waarop het uur begint).
+- **Graaddagen:** max(0, 18 − daggemiddelde temperatuur). Bron temperatuur: KNMI, station 260 (De Bilt), TG/TN/TX in tienden °C.
+- **m³ per graaddag:** verbruik ÷ graaddagen. Dit is het verbruik gecorrigeerd voor het weer. De app laat het weg als een periode minder dan 5 graaddagen heeft.
+- **Volledig jaar:** 1 januari en 31 december zijn aanwezig en er ontbreken hooguit 10 dagen. De kerncijfers gebruiken het laatste volledige jaar.
+- **Maandvergelijking:** maanden met minder dan 25 meetdagen tellen niet mee in de grafiek "zelfde maand, verschillende jaren".
+
+## Kosten en prijzen (fix-2)
+- **€ (kosten):** alleen de variabele marktprijs per uur × verbruik, incl. btw, zonder opslag, energiebelasting en vaste kosten.
+- **Kale marktprijs:** kosten ÷ m³ (dus gewogen naar de uren waarin je stookte).
+- **Jouw prijs (dynamisch):** kale marktprijs + opslag (standaard €0,13/m³ incl. btw), en bij "Totaalprijs" plus de energiebelasting van dat jaar.
+- **Energiebelasting gas incl. btw:** zie `data/publiek/energiebelasting_gas.csv` (2022 €0,4902; 2023 €0,5927; 2024 €0,7054; 2025 €0,6995; 2026 €0,7268). Na januari 2027 het tarief van 2027 toevoegen.
+- **Vast tarief (CBS):** CBS 85592NED, gemiddeld leveringstarief van vaste én variabele contracten (een aparte reeks voor alleen vast bestaat niet). Ontbreekt een maand, dan geldt de laatst bekende maand.
+- **Voordeel:** (vast − jouw prijs) × m³. Positief betekent dat dynamisch goedkoper was.
+- **Actuele dagprijs:** TTF day-ahead (gasdag) per m³ excl. btw; incl. btw = × 1,21.
+
+## Bekende beperkingen
+- Het prijsplafond van 2023 (€1,45/m³ tot 1.200 m³) zit niet in de vergelijking, dus het voordeel over 2023 is waarschijnlijk iets overschat.
+- Exports in het oude en het nieuwe formaat berekenen de kosten mogelijk niet precies hetzelfde.
