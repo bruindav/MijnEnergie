@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <!-- fix-1: eerste versie van de MijnEnergie-webapp (tabblad Verbruik + Gegevens). -->
+<!-- fix-14: tabblad Kosten: kosten per maand naar onderdeel, met vergelijking met een vast tarief. -->
 <!-- fix-12: weerlocatie per adres (geocoder Open-Meteo in de CSP), temperaturen opnieuw ophalen. -->
 <!-- fix-10: meerdere adressen (keuze bovenin, beheer onder Gegevens). -->
 <!-- fix-9: tabblad Gasprijs (actuele dagprijs, gemiddelde prijzen, voordeel t.o.v. vast). -->
@@ -40,6 +41,7 @@
 
   <nav class="tabs" role="tablist" aria-label="Onderdelen">
     <button type="button" role="tab" id="tab-verbruik" aria-controls="paneel-verbruik" aria-selected="true">Verbruik</button>
+    <button type="button" role="tab" id="tab-kosten" aria-controls="paneel-kosten" aria-selected="false">Kosten</button>
     <button type="button" role="tab" id="tab-gasprijs" aria-controls="paneel-gasprijs" aria-selected="false">Gasprijs</button>
     <button type="button" role="tab" id="tab-gegevens" aria-controls="paneel-gegevens" aria-selected="false">Gegevens</button>
   </nav>
@@ -131,6 +133,65 @@
         <p class="muted">Elke stip is een dag: gemiddelde buitentemperatuur tegen <span data-label="verbruik-klein">gasverbruik</span>. Het gekozen jaar is gekleurd.<span class="alleen-gas"> Boven ongeveer 16 °C blijven alleen warm water en koken over.</span></p>
         <div class="bar"><select id="kies-jaar-spreiding" aria-label="Jaar uitlichten"></select></div>
         <div class="chart" id="grafiek-spreiding"></div>
+      </details>
+    </div>
+  </section>
+
+  <!-- ===================== Kosten (fix-14) ===================== -->
+  <section id="paneel-kosten" role="tabpanel" aria-labelledby="tab-kosten" hidden>
+    <div class="card leeg" id="kosten-geen-data" hidden>
+      <h2>Nog geen gegevens</h2>
+      <p>Laad eerst je verbruik in via <b>Gegevens</b>.</p>
+    </div>
+    <div id="kosten-met-data" hidden>
+      <div class="bar">
+        <div class="seg" role="group" aria-label="Energiedrager" id="kies-kostendrager">
+          <button type="button" data-waarde="samen" class="aan" aria-pressed="true">Gas en stroom</button>
+          <button type="button" data-waarde="gas">Gas</button>
+          <button type="button" data-waarde="stroom">Stroom</button>
+        </div>
+        <label class="fld-inline">Jaar <select id="kies-kostenjaar" aria-label="Jaar"></select></label>
+      </div>
+      <div class="tiles" id="kosten-tegels"></div>
+      <p class="muted" id="kosten-samenvatting"></p>
+
+      <details class="card fold" open>
+        <summary><h2>Kosten per maand</h2></summary>
+        <div class="chart" id="grafiek-kosten"></div>
+        <div class="legend" id="legenda-kosten"></div>
+        <p class="muted" id="kosten-noot"></p>
+      </details>
+
+      <details class="card fold">
+        <summary><h2>Tabel per maand</h2></summary>
+        <div class="tw">
+          <table id="tabel-kosten">
+            <thead><tr><th>Maand</th><th>Verbruik</th><th>Opslag</th><th>Energiebel.</th><th>Vaste kosten</th><th>Vermindering</th><th>Btw</th><th class="totaal">Totaal</th><th>Bij vast</th><th>Verschil</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </details>
+
+      <details class="card fold" id="kosten-instellingen">
+        <summary><h2>Tarieven en vaste kosten<span class="adres-naam" id="kosten-adres"></span></h2></summary>
+        <p class="muted">Vul de bedragen van je contract in, inclusief btw. Ze gelden voor het gekozen adres. Gas: de marktprijs komt uit je export; opslag en vast tarief stel je in bij <b>Gasprijs</b>.</p>
+        <form class="kosten-velden" id="kosten-form">
+          <fieldset><legend>Gas</legend>
+            <label>Vastrecht leverancier (€ per maand)<input type="number" step="0.01" min="0" max="500" data-veld="gasVastrecht"></label>
+            <label>Netbeheerkosten (€ per maand)<input type="number" step="0.01" min="0" max="500" data-veld="gasNetbeheer"></label>
+          </fieldset>
+          <fieldset><legend>Stroom</legend>
+            <label>Leveringstarief (€ per kWh, incl. opslag)<input type="number" step="0.0001" min="0" max="5" data-veld="stroomTarief"></label>
+            <label>Vast leveringstarief ter vergelijking (€ per kWh)<input type="number" step="0.0001" min="0" max="5" data-veld="stroomVastTarief"></label>
+            <label>Vastrecht leverancier (€ per maand)<input type="number" step="0.01" min="0" max="500" data-veld="stroomVastrecht"></label>
+            <label>Netbeheerkosten (€ per maand)<input type="number" step="0.01" min="0" max="500" data-veld="stroomNetbeheer"></label>
+          </fieldset>
+          <fieldset><legend>Belasting</legend>
+            <label class="vinkje"><input type="checkbox" data-veld="vermindering"> Vermindering energiebelasting meerekenen (per aansluiting, via stroom)</label>
+            <p class="muted">Energiebelasting en vermindering per jaar komen uit de publieke tarieven in de app.</p>
+          </fieldset>
+        </form>
+        <p class="melding" id="melding-kosten" role="status" aria-live="polite"></p>
       </details>
     </div>
   </section>
