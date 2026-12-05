@@ -1,3 +1,4 @@
+// fix-9: prijsgrafieken voor het tabblad Gasprijs; tijd-as gedeeld via tijdAs().
 // fix-7: maandletter (j f m a m j j a s o n d) in elke staaf bij de weergave per maand.
 // fix-6: labels (eenheid, naam) volgen de gekozen energiedrager via zetDrager().
 // fix-1: grafieken voor het tabblad Verbruik (d3, lokaal meegeleverd in app/vendor).
@@ -68,6 +69,29 @@ function leeg(container, tekst) {
   d3.select(container).append('p').attr('class', 'muted').text(tekst);
 }
 
+/** Tijd-as: hooguit ~10 labels, met het jaartal bij de eerste tick en bij een jaarwissel. */
+function tijdAs(rijen, soort, breedte) {
+  const stap = Math.max(1, Math.ceil(rijen.length / Math.max(2, Math.floor(breedte / 90))));
+  const tickWaarden = rijen.filter((_, i) => i % stap === 0).map((r) => r.sleutel);
+  const kortLabel = (k) => {
+    if (soort === 'dag') {
+      const i = tickWaarden.indexOf(k);
+      const nieuwJaar = i === 0 || tickWaarden[i - 1].slice(0, 4) !== k.slice(0, 4);
+      return `${Number(k.slice(8))} ${MAANDEN_KORT[Number(k.slice(5, 7)) - 1]}${nieuwJaar ? ` '${k.slice(2, 4)}` : ''}`;
+    }
+    if (soort === 'maand') {
+      // jaartal tonen bij de eerste tick en zodra het jaar wisselt
+      const [j, mm] = k.split('-'); const i = tickWaarden.indexOf(k);
+      const nieuwJaar = i === 0 || tickWaarden[i - 1].slice(0, 4) !== j;
+      return nieuwJaar ? `${MAANDEN_KORT[Number(mm) - 1]} '${j.slice(2)}` : MAANDEN_KORT[Number(mm) - 1];
+    }
+    if (soort === 'week') return k.replace(/^\d{2}(\d{2})-W/, "'$1 w");
+    return k;
+  };
+
+  return { tickWaarden, kortLabel };
+}
+
 /**
  * Verbruik (staven) en temperatuur (lijn + band min–max) per periode,
  * als twee panelen onder elkaar met dezelfde tijd-as.
@@ -93,24 +117,7 @@ export function periodeGrafiek(container, rijen, soort) {
   const yM3 = d3.scaleLinear().domain([0, d3.max(rijen, (r) => r.m3) || 1]).nice()
     .range([m.t + hBoven, m.t]);
 
-  // tijd-as: hooguit ~10 labels
-  const stap = Math.max(1, Math.ceil(rijen.length / Math.max(2, Math.floor(breedte / 90))));
-  const tickWaarden = rijen.filter((_, i) => i % stap === 0).map((r) => r.sleutel);
-  const kortLabel = (k) => {
-    if (soort === 'dag') {
-      const i = tickWaarden.indexOf(k);
-      const nieuwJaar = i === 0 || tickWaarden[i - 1].slice(0, 4) !== k.slice(0, 4);
-      return `${Number(k.slice(8))} ${MAANDEN_KORT[Number(k.slice(5, 7)) - 1]}${nieuwJaar ? ` '${k.slice(2, 4)}` : ''}`;
-    }
-    if (soort === 'maand') {
-      // jaartal tonen bij de eerste tick en zodra het jaar wisselt
-      const [j, mm] = k.split('-'); const i = tickWaarden.indexOf(k);
-      const nieuwJaar = i === 0 || tickWaarden[i - 1].slice(0, 4) !== j;
-      return nieuwJaar ? `${MAANDEN_KORT[Number(mm) - 1]} '${j.slice(2)}` : MAANDEN_KORT[Number(mm) - 1];
-    }
-    if (soort === 'week') return k.replace(/^\d{2}(\d{2})-W/, "'$1 w");
-    return k;
-  };
+  const { tickWaarden, kortLabel } = tijdAs(rijen, soort, breedte);
 
   // paneel 1: verbruik
   svg.append('g').attr('class', 'as as-y').attr('transform', `translate(${m.l},0)`)
@@ -265,4 +272,112 @@ export function spreiding(container, dagen, gekozenJaar) {
     .attr('r', 3.5).attr('cx', (d) => x(d.temp_gem)).attr('cy', (d) => y(d.m3))
     .on('mousemove', (event, d) => toonTip(event, [[periodeLabel(d.datum, 'dag')], [drager.titel, `${fmt.m3(d.m3)} ${drager.eenheid}`], ['Gem. temp.', fmt.temp(d.temp_gem)]]))
     .on('mouseleave', verbergTip);
+}
+
+// ---------- fix-9: Gasprijs ----------
+const fmtPrijs = (v) => (v === null || v === undefined ? '—' : nl.format('$,.3f')(v));
+export const fmtM3Prijs = (v) => `${fmtPrijs(v)}/m³`;
+
+/**
+ * Lijnen in €/m³ per periode (één y-as, zelfde eenheid). reeksen: [{veld, label, kleur (CSS-variabele), streep}].
+ * tipRegels(d) geeft de regels voor de tooltip. Labels staan direct aan het eind van elke lijn.
+ */
+export function prijsLijnen(container, rijen, soort, reeksen, { hoogte: h = 260, tipRegels, aria } = {}) {
+  const root = d3.select(container);
+  root.selectAll('*').remove();
+  if (!rijen.length) { leeg(container, 'Geen gegevens met kosten voor deze selectie.'); return; }
+  const { breedte } = maat(container);
+  const smal = breedte < 520;
+  const m = { l: 52, r: smal ? 12 : 92, t: 14, b: 28 };
+  const svg = root.append('svg').attr('viewBox', `0 0 ${breedte} ${h}`).attr('width', '100%')
+    .attr('role', 'img').attr('aria-label', aria || `Prijs per ${soort}`);
+  const x = d3.scalePoint().domain(rijen.map((r) => r.sleutel)).range([m.l + 6, breedte - m.r - 6]);
+  const waarden = rijen.flatMap((r) => reeksen.map((s) => r[s.veld])).filter((v) => v !== null && Number.isFinite(v));
+  const y = d3.scaleLinear().domain([Math.min(0, d3.min(waarden)), d3.max(waarden) || 1]).nice().range([h - m.b, m.t]);
+
+  svg.append('g').attr('class', 'as as-y').attr('transform', `translate(${m.l},0)`)
+    .call(d3.axisLeft(y).ticks(5).tickSize(-(breedte - m.l - m.r)).tickFormat((v) => nl.format('$,.2f')(v)))
+    .call((g) => g.select('.domain').remove());
+  svg.append('text').attr('class', 'as-titel').attr('x', m.l).attr('y', m.t - 4).text('€ per m³');
+
+  const { tickWaarden, kortLabel } = tijdAs(rijen, soort, breedte);
+  svg.append('g').attr('class', 'as as-x').attr('transform', `translate(0,${h - m.b})`)
+    .call(d3.axisBottom(x).tickValues(tickWaarden).tickFormat(kortLabel).tickSizeOuter(0));
+
+  const metPunten = rijen.length <= 40;
+  for (const s of reeksen) {
+    const kleur = css(s.kleur);
+    svg.append('path').datum(rijen).attr('class', `lijn${s.streep ? ' streep' : ''}`).style('stroke', kleur)
+      .attr('d', d3.line().defined((d) => d[s.veld] !== null).x((d) => x(d.sleutel)).y((d) => y(d[s.veld])));
+    if (metPunten) {
+      svg.append('g').selectAll('circle').data(rijen.filter((d) => d[s.veld] !== null)).join('circle')
+        .attr('class', 'punt').attr('r', 4).style('fill', kleur)
+        .attr('cx', (d) => x(d.sleutel)).attr('cy', (d) => y(d[s.veld]));
+    }
+  }
+  // directe labels rechts van het laatste punt (niet op smalle schermen: daar staat de legenda)
+  if (!smal) {
+    const laatste = rijen[rijen.length - 1];
+    const labels = reeksen.filter((s) => laatste[s.veld] !== null)
+      .map((s) => ({ s, y: y(laatste[s.veld]) })).sort((a, b) => a.y - b.y);
+    for (let i = 1; i < labels.length; i++) labels[i].y = Math.max(labels[i].y, labels[i - 1].y + 14);
+    svg.append('g').selectAll('text').data(labels).join('text').attr('class', 'lijn-label')
+      .attr('x', x(laatste.sleutel) + 10).attr('y', (d) => d.y + 4).text((d) => d.s.label);
+  }
+
+  // hover
+  const lijn = svg.append('line').attr('class', 'hover-lijn').attr('y1', m.t).attr('y2', h - m.b).style('opacity', 0);
+  const stap = rijen.length > 1 ? x.step() : breedte - m.l - m.r;
+  svg.append('g').selectAll('rect').data(rijen).join('rect').attr('class', 'raak')
+    .attr('x', (d) => x(d.sleutel) - stap / 2).attr('width', stap).attr('y', m.t).attr('height', h - m.t - m.b)
+    .on('mousemove', (event, d) => {
+      lijn.attr('x1', x(d.sleutel)).attr('x2', x(d.sleutel)).style('opacity', 1);
+      toonTip(event, [[periodeLabel(d.sleutel, soort)], ...(tipRegels ? tipRegels(d) : reeksen.map((s) => [s.label, fmtM3Prijs(d[s.veld])]))]);
+    })
+    .on('mouseleave', () => { lijn.style('opacity', 0); verbergTip(); });
+}
+
+/** Voordeel per periode in euro's: staven vanaf nul, groen = dynamisch goedkoper, rood = duurder. */
+export function voordeelStaven(container, rijen, soort) {
+  const root = d3.select(container);
+  root.selectAll('*').remove();
+  if (!rijen.length) { leeg(container, 'Geen gegevens met kosten voor deze selectie.'); return; }
+  const { breedte } = maat(container);
+  const h = 200;
+  const m = { l: 52, r: 12, t: 14, b: 28 };
+  const svg = root.append('svg').attr('viewBox', `0 0 ${breedte} ${h}`).attr('width', '100%')
+    .attr('role', 'img').attr('aria-label', `Voordeel ten opzichte van vast per ${soort}`);
+  const x = d3.scaleBand().domain(rijen.map((r) => r.sleutel)).range([m.l, breedte - m.r])
+    .paddingInner(rijen.length > 120 ? 0 : 0.2);
+  const ext = d3.extent(rijen, (r) => r.voordeel);
+  const y = d3.scaleLinear().domain([Math.min(0, ext[0]), Math.max(0, ext[1])]).nice().range([h - m.b, m.t]);
+  svg.append('g').attr('class', 'as as-y').attr('transform', `translate(${m.l},0)`)
+    .call(d3.axisLeft(y).ticks(4).tickSize(-(breedte - m.l - m.r)).tickFormat((v) => nl.format('$,.0f')(v)))
+    .call((g) => g.select('.domain').remove());
+  svg.append('text').attr('class', 'as-titel').attr('x', m.l).attr('y', m.t - 4).text('€');
+  const bw = x.bandwidth(); const rr = Math.min(4, bw / 2);
+  svg.append('g').selectAll('path').data(rijen).join('path')
+    .attr('class', (d) => `balk ${d.voordeel >= 0 ? 'plus' : 'min'}`)
+    .attr('d', (d) => {
+      const x0 = x(d.sleutel); const y0 = y(0); const y1 = y(d.voordeel);
+      const hh = Math.abs(y0 - y1); const r = Math.min(rr, hh); const s = y1 < y0 ? 1 : -1;
+      return `M${x0},${y0}V${y1 + s * r}Q${x0},${y1} ${x0 + r},${y1}H${x0 + bw - r}Q${x0 + bw},${y1} ${x0 + bw},${y1 + s * r}V${y0}Z`;
+    });
+  svg.append('line').attr('class', 'nul-lijn').attr('x1', m.l).attr('x2', breedte - m.r).attr('y1', y(0)).attr('y2', y(0));
+  const { tickWaarden, kortLabel } = tijdAs(rijen, soort, breedte);
+  svg.append('g').attr('class', 'as as-x').attr('transform', `translate(0,${h - m.b})`)
+    .call(d3.axisBottom(x).tickValues(tickWaarden).tickFormat(kortLabel).tickSizeOuter(0))
+    .call((g) => g.select('.domain').remove());
+  const markering = svg.append('rect').attr('class', 'hover-kolom').attr('y', m.t)
+    .attr('height', h - m.t - m.b).attr('width', Math.max(1, bw)).style('opacity', 0);
+  svg.append('g').selectAll('rect').data(rijen).join('rect').attr('class', 'raak')
+    .attr('x', (d) => x(d.sleutel) - x.step() * x.paddingInner() / 2).attr('width', x.step())
+    .attr('y', m.t).attr('height', h - m.t - m.b)
+    .on('mousemove', (event, d) => {
+      markering.attr('x', x(d.sleutel)).style('opacity', 1);
+      toonTip(event, [[periodeLabel(d.sleutel, soort)],
+        [d.voordeel >= 0 ? 'Voordeel dynamisch' : 'Nadeel dynamisch', fmt.euro(Math.abs(d.voordeel))],
+        ['Jouw prijs', fmtM3Prijs(d.jouw)], ['Vast tarief', fmtM3Prijs(d.vast)], ['Verbruik', `${fmt.m3(d.m3)} m³`]]);
+    })
+    .on('mouseleave', () => { markering.style('opacity', 0); verbergTip(); });
 }

@@ -1,4 +1,4 @@
-<!-- fix-1, bijgewerkt in fix-2 en fix-3 -->
+<!-- fix-1, bijgewerkt in fix-2, fix-3 en fix-9 (publieke tarieven nu in app/data/publiek) -->
 # MijnEnergie
 
 Houd je energieverbruik bij en maak het inzichtelijk: per dag, week, maand en jaar, vergeleken met andere jaren en met het weer. Later ook prijzen (vast tegenover dynamisch) en stroom via de P1-meter.
@@ -26,7 +26,7 @@ cd app && python3 -m http.server 8000   # open http://localhost:8000
 |---|---|
 | `app/` | de webapp |
 | `scripts/` | Python-scripts om exports van de leverancier om te zetten |
-| `data/publiek/` | publieke reeksen (CBS-tarieven, energiebelasting) |
+| `app/data/publiek/` | publieke reeksen (CBS-tarieven, energiebelasting) |
 | `firebase/` | Firestore-regels voor de cloudopslag van de eigenaar |
 | `docs/` | ontwerp, rekenregels en de overdracht van het eerdere gasdashboard |
 

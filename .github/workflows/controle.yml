@@ -1,3 +1,4 @@
+# fix-9: controleert ook of de gasprijsbron bereikbaar is (alleen ter info, faalt nooit).
 # fix-2: snelle controle op elke pull request: JavaScript-syntax en Python-scripts compileren.
 name: Controle
 
@@ -21,3 +22,5 @@ jobs:
         run: for f in app/js/*.js; do node --check "$f"; done
       - name: Python-scripts
         run: python3 -m py_compile scripts/*.py
+      - name: Gasprijsbron (ter info)
+        run: python3 scripts/haal_dagprijzen.py /tmp/dagprijzen.json 10 --vergelijk || true

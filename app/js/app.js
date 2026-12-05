@@ -1,3 +1,4 @@
+// fix-9: tabblad Gasprijs (actuele dagprijs, gemiddelde prijzen, voordeel t.o.v. vast).
 // fix-1: koppelt gegevens, berekeningen en grafieken aan de pagina.
 // fix-6: stroom als tweede energiedrager; meterstanden importeren; alle datasets in opslag en backup.
 // fix-5: jaarkeuze bij de kerncijfers.
@@ -12,7 +13,8 @@ import { standenNaarDagen } from './meterstanden.js';
 import { leesImportBestand, voegSamen } from './import.js';
 import { vulTemperaturenAan, LOCATIE } from './temperatuur.js';
 import { perPeriode, kerncijfers, standaardKernjaar, maandOverJaren, volleJaren, MIN_DAGEN_MAAND } from './bereken.js';
-import { periodeGrafiek, maandLijnen, spreiding, jaarKleur, fmt, zetDrager } from './grafieken.js';
+import { periodeGrafiek, maandLijnen, spreiding, jaarKleur, fmt, zetDrager, prijsLijnen, voordeelStaven, fmtM3Prijs, periodeLabel } from './grafieken.js';
+import { laadTarieven, laadDagprijzen, prijsPerPeriode, ebTarief, STANDAARD_OPSLAG, BTW } from './gasprijs.js';
 import { LokaleOpslag, exporteerBackup, leesBackup } from './opslag.js';
 import { firebaseConfig } from './firebase-config.js';
 
@@ -76,6 +78,7 @@ function kiesTab(naam) {
     $(`paneel-${t}`).hidden = !aan;
   }
   if (naam === 'verbruik') teken(); // grafieken hebben de breedte van een zichtbaar paneel nodig
+  if (naam === 'gasprijs') tekenGasprijs();
 }
 
 // ---------- gegevens laden ----------
@@ -116,6 +119,7 @@ function activeer(drager) {
   }
   toonStatus();
   teken();
+  tekenGasprijs();
 }
 
 /** Bewaart de rijen van één drager en toont ze. rijen zijn al gecontroleerd (drager.js). */
@@ -266,6 +270,62 @@ function tegel(label, waarde, eenheid, verschil, beterAlsLager = true, toelichti
   return t;
 }
 
+// fix-9: info-knop bij een tegel; de uitleg klapt open onder de waarde.
+function metInfo(t, id, inhoud) {
+  const knop = el('button', 'i', 'info-knop');
+  knop.type = 'button';
+  knop.setAttribute('aria-expanded', 'false');
+  knop.setAttribute('aria-controls', id);
+  knop.setAttribute('aria-label', 'Uitleg en gemiddelde prijs');
+  const vak = el('div', null, 'info-tekst');
+  vak.id = id; vak.hidden = true;
+  vak.append(...inhoud);
+  knop.addEventListener('click', () => {
+    const open = vak.hidden;
+    vak.hidden = !open; knop.setAttribute('aria-expanded', String(open));
+  });
+  t.querySelector('.lbl').append(knop);
+  t.append(vak);
+  return t;
+}
+
+/** Gemiddelde gasprijs (kale marktprijs) van de kerncijfer-periode, met uitleg wat er wel en niet in zit. */
+function prijsInfo(jaar, deel, k) {
+  const gemiddeld = (dagen) => {
+    let e = 0; let m = 0; let n = 0;
+    for (const d of dagen) if (d.euro !== null && d.euro !== undefined && d.m3 > 0) { e += d.euro; m += d.m3; n++; }
+    return n ? { prijs: e / m, dagen: n } : null;
+  };
+  const dezeDagen = staat.dagen.filter((d) => d.jaar === jaar && d.datum >= k.periode.van && d.datum <= k.periode.tot);
+  const nu = gemiddeld(dezeDagen);
+  const uit = [];
+  if (!nu) { uit.push(el('p', 'Voor deze periode zijn geen kosten bekend.')); return uit; }
+  const kop = el('p');
+  kop.append(document.createTextNode(`Gemiddelde gasprijs ${jaar}${deel}: `), el('b', fmtM3Prijs(nu.prijs)),
+    document.createTextNode(` (over ${nu.dagen} dagen met kosten, gewogen naar je verbruik).`));
+  uit.push(kop);
+  if (k.vorig) {
+    const vanMD = k.periode.van.slice(5); const totMD = k.periode.tot.slice(5);
+    const vorig = gemiddeld(staat.dagen.filter((d) => d.jaar === jaar - 1 && d.datum.slice(5) >= vanMD && d.datum.slice(5) <= totMD));
+    if (vorig) uit.push(el('p', `${k.vol ? jaar - 1 : `Zelfde periode ${jaar - 1}`}: ${fmtM3Prijs(vorig.prijs)}.`));
+  }
+  uit.push(el('p', 'Deze prijs is de kale marktprijs per uur (de inkoopprijs), keer je verbruik in dat uur:'));
+  const eb = prijs.tarieven ? ebTarief(prijs.tarieven, jaar) : null;
+  const lijst = el('ul');
+  lijst.append(
+    el('li', '✓ inclusief btw'),
+    el('li', `✗ zonder opslag van je leverancier (ingesteld: ${fmtM3Prijs(prijs.opslag)})`),
+    el('li', `✗ zonder energiebelasting${eb !== null ? ` (${jaar}: ${fmtM3Prijs(eb)} incl. btw)` : ''}`),
+    el('li', '✗ zonder netbeheerkosten en vaste leveringskosten (die betaal je per dag of maand, niet per m³)'),
+  );
+  uit.push(lijst);
+  const totaal = nu.prijs + prijs.opslag + (eb ?? 0);
+  uit.push(el('p', eb !== null
+    ? `Met opslag en energiebelasting betaalde je dus ongeveer ${fmtM3Prijs(totaal)}, zonder vaste kosten. Meer in het tabblad Gasprijs.`
+    : 'Meer in het tabblad Gasprijs.'));
+  return uit;
+}
+
 function korteDatum(s) {
   return new Date(`${s}T12:00:00Z`).toLocaleDateString('nl-NL', { day: 'numeric', month: 'short' });
 }
@@ -288,7 +348,7 @@ function tekenKerncijfers() {
   if (i.weer) {
     tegels.append(
       tegel('Gasverbruik', fmt.m3Heel(nu.m3), 'm³', verschil.m3, true, tov),
-      tegel('Gaskosten (marktprijs)', fmt.euro(nu.euro), '', verschil.euro, true, tov),
+      metInfo(tegel('Gaskosten (marktprijs)', fmt.euro(nu.euro), '', verschil.euro, true, tov), 'info-gaskosten', prijsInfo(nu.jaar, deel, k)),
       tegel('Graaddagen', fmt.gd(nu.graaddagen), '', verschil.graaddagen, null, vorig ? `${tov} (hoger = kouder)` : ''),
       tegel('m³ per graaddag', fmt.eff(nu.m3_per_graaddag), '', verschil.m3_per_graaddag, true, vorig ? `${tov} (gecorrigeerd voor het weer)` : ''),
     );
@@ -394,9 +454,193 @@ async function metTemperaturen(dagen, regels) {
   return t.dagen;
 }
 
+// ---------- fix-9: tabblad Gasprijs ----------
+const PRIJS_SLEUTEL = 'mijnenergie.prijsinstellingen'; // alleen instellingen, geen verbruiksdata
+const prijs = {
+  soort: 'levering', vast: 'cbs', eigen: 1.25, opslag: STANDAARD_OPSLAG,
+  periode: 'maand', periodeJaar: null, jaar: null,
+  tarieven: null, dagprijzen: undefined, fout: null,
+};
+function laadPrijsInstellingen() {
+  try {
+    const p = JSON.parse(localStorage.getItem(PRIJS_SLEUTEL) || '{}');
+    if (['levering', 'totaal'].includes(p.soort)) prijs.soort = p.soort;
+    if (['cbs', 'eigen'].includes(p.vast)) prijs.vast = p.vast;
+    if (Number.isFinite(p.eigen) && p.eigen >= 0 && p.eigen <= 5) prijs.eigen = p.eigen;
+    if (Number.isFinite(p.opslag) && p.opslag >= 0 && p.opslag <= 2) prijs.opslag = p.opslag;
+  } catch { /* geen of ongeldige instellingen: standaardwaarden */ }
+  $('in-eigen-tarief').value = prijs.eigen;
+  $('in-opslag').value = prijs.opslag;
+  $('kies-vast').value = prijs.vast;
+  $('blok-eigen').hidden = prijs.vast !== 'eigen';
+  for (const b of $('kies-prijssoort').querySelectorAll('button')) {
+    const aan = b.dataset.waarde === prijs.soort; b.classList.toggle('aan', aan); b.setAttribute('aria-pressed', String(aan));
+  }
+}
+function bewaarPrijsInstellingen() {
+  try {
+    localStorage.setItem(PRIJS_SLEUTEL, JSON.stringify({ soort: prijs.soort, vast: prijs.vast, eigen: prijs.eigen, opslag: prijs.opslag }));
+  } catch { /* privémodus: instellingen gelden dan alleen voor deze sessie */ }
+}
+const prijsInstellingen = () => ({ opslag: prijs.opslag, totaal: prijs.soort === 'totaal', vast: prijs.vast === 'cbs' ? 'cbs' : prijs.eigen });
+const euroM3 = (v) => fmtM3Prijs(v);
+const maandNaam = (m) => { const [j, mm] = m.split('-'); return `${MAANDEN[Number(mm) - 1]} ${j}`; };
+
+function tekenActueel() {
+  const dp = prijs.dagprijzen;
+  if (!dp) {
+    $('actueel-datum').textContent = 'Nog niet beschikbaar';
+    $('actueel-prijs').textContent = '—';
+    $('actueel-uitleg').textContent = 'De dagprijs wordt elke ochtend opgehaald bij het publiceren van de app.';
+    $('actueel-bron').replaceChildren();
+    d3.select('#grafiek-dagprijs').selectAll('*').remove();
+    return;
+  }
+  const vandaag = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Amsterdam' });
+  const eerder = dp.dagen.filter((d) => d.datum <= vandaag);
+  const nu = (eerder.length ? eerder : dp.dagen)[(eerder.length ? eerder : dp.dagen).length - 1];
+  const kaal = nu.prijs * BTW;
+  $('actueel-datum').textContent = `Gasdag ${datumNL(nu.datum)} (06:00 tot 06:00)`;
+  $('actueel-prijs').textContent = euroM3(kaal);
+  let uitleg = `Kale marktprijs incl. btw. Met ${euroM3(prijs.opslag).replace('/m³', '')} opslag: ${euroM3(kaal + prijs.opslag)}`;
+  if (prijs.tarieven) {
+    const jaar = Number(nu.datum.slice(0, 4));
+    uitleg += `; met energiebelasting ${jaar}: ${euroM3(kaal + prijs.opslag + ebTarief(prijs.tarieven, jaar))}`;
+  }
+  $('actueel-uitleg').textContent = `${uitleg}.`;
+  const morgen = dp.dagen.find((d) => d.datum > nu.datum);
+  const bron = $('actueel-bron');
+  bron.replaceChildren(document.createTextNode(`${morgen ? `Morgen: ${euroM3(morgen.prijs * BTW)}. ` : ''}Bron: `));
+  if (dp.bronUrl) {
+    const a = el('a', dp.bron); a.href = dp.bronUrl; a.target = '_blank'; a.rel = 'noopener noreferrer'; bron.append(a);
+  } else bron.append(document.createTextNode(dp.bron));
+  bron.append(document.createTextNode(dp.opgehaald ? `, opgehaald ${new Date(dp.opgehaald).toLocaleString('nl-NL', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Amsterdam' })}.` : '.'));
+  const rijen = dp.dagen.map((d) => ({ sleutel: d.datum, kaal: d.prijs * BTW }));
+  prijsLijnen($('grafiek-dagprijs'), rijen, 'dag', [{ veld: 'kaal', label: 'Kale marktprijs', kleur: '--serie-3' }],
+    { hoogte: 170, aria: 'Kale marktprijs gas per dag, afgelopen weken', tipRegels: (d) => [['Kale marktprijs', euroM3(d.kaal)]] });
+}
+
+async function tekenGasprijs() {
+  if ($('paneel-gasprijs').hidden || typeof d3 === 'undefined') return;
+  if (!prijs.tarieven && !prijs.fout) {
+    try { prijs.tarieven = await laadTarieven(); } catch (f) { prijs.fout = f.message; }
+  }
+  if (prijs.dagprijzen === undefined) prijs.dagprijzen = await laadDagprijzen();
+  if ($('paneel-gasprijs').hidden) return;
+  tekenActueel();
+
+  const dagen = naarWeergave('gas', staat.data.gas.rijen).filter((d) => d.euro !== null && d.euro !== undefined && d.m3 > 0);
+  const metData = dagen.length > 0 && prijs.tarieven;
+  $('prijs-geen-data').hidden = !!metData;
+  $('prijs-met-data').hidden = !metData;
+  if (prijs.fout) $('prijs-geen-data').querySelector('p').textContent = `Tarieven konden niet geladen worden: ${prijs.fout}`;
+  if (!metData) return;
+
+  const inst = prijsInstellingen();
+  const jaren = [...new Set(dagen.map((d) => d.jaar))];
+  if (prijs.jaar === null || (prijs.jaar !== '' && !jaren.includes(Number(prijs.jaar)))) prijs.jaar = standaardKernjaar(dagen) ?? '';
+  if (prijs.periodeJaar === null) prijs.periodeJaar = '';
+  vulSelect($('kies-prijsjaar'), [['', 'Alle jaren'], ...jaren.map((j) => [j, String(j)])], prijs.jaar);
+  vulSelect($('kies-prijsperiodejaar'), [['', 'Alle jaren'], ...jaren.map((j) => [j, String(j)])], prijs.periodeJaar);
+
+  // tegels
+  const selTegels = prijs.jaar === '' ? dagen : dagen.filter((d) => d.jaar === Number(prijs.jaar));
+  const [t] = prijsPerPeriode(selTegels, 'alles', prijs.tarieven, inst);
+  $('prijs-jaar-titel').textContent = prijs.jaar === '' ? 'alle jaren' : String(prijs.jaar);
+  const tegels = $('prijs-tegels');
+  tegels.replaceChildren();
+  if (t) {
+    const verschilPct = ((t.jouw - t.vast) / t.vast) * 100;
+    const voordeelTegel = tegel(t.voordeel >= 0 ? 'Voordeel dynamisch' : 'Nadeel dynamisch', fmt.euro(Math.abs(t.voordeel)), '', null, null,
+      `over ${fmt.m3Heel(t.m3)} m³ en ${t.dagen} dagen`);
+    voordeelTegel.querySelector('.big').classList.add(t.voordeel >= 0 ? 'goed' : 'slecht');
+    tegels.append(
+      tegel('Kale marktprijs', euroM3(t.kaal), '', null, null, 'gewogen naar je verbruik'),
+      tegel('Jouw prijs', euroM3(t.jouw), '', verschilPct, true, 'ten opzichte van vast'),
+      tegel('Vast tarief', euroM3(t.vast), '', null, null, prijs.vast === 'cbs' ? 'CBS-gemiddelde, gewogen' : 'eigen tarief'),
+      voordeelTegel,
+    );
+  }
+  $('prijs-uitleg').textContent = prijs.soort === 'totaal'
+    ? 'Totaalprijs: leveringstarief plus energiebelasting van dat jaar (incl. btw), bij jouw prijs en bij het vaste tarief.'
+    : 'Leveringstarief: zonder energiebelasting, netbeheer en vaste kosten.';
+
+  // grafieken en tabel
+  const selPeriode = prijs.periodeJaar === '' ? dagen : dagen.filter((d) => d.jaar === Number(prijs.periodeJaar));
+  const rijen = prijsPerPeriode(selPeriode, prijs.periode, prijs.tarieven, inst);
+  prijsLijnen($('grafiek-prijs'), rijen, prijs.periode, [
+    { veld: 'jouw', label: 'Jouw prijs', kleur: '--serie-1' },
+    { veld: 'vast', label: 'Vast tarief', kleur: '--serie-2', streep: true },
+    { veld: 'kaal', label: 'Kale marktprijs', kleur: '--serie-3' },
+  ], {
+    aria: `Gasprijs per ${prijs.periode}: jouw prijs, vast tarief en kale marktprijs`,
+    tipRegels: (d) => [['Jouw prijs', euroM3(d.jouw)], ['Vast tarief', euroM3(d.vast)], ['Kale marktprijs', euroM3(d.kaal)],
+      [d.voordeel >= 0 ? 'Voordeel' : 'Nadeel', fmt.euro(Math.abs(d.voordeel))], ['Verbruik', `${fmt.m3(d.m3)} m³`]],
+  });
+  voordeelStaven($('grafiek-voordeel'), rijen, prijs.periode);
+
+  const tbody = $('tabel-prijs').querySelector('tbody');
+  tbody.replaceChildren();
+  const MAX_RIJEN_TABEL = 400;
+  const tonen = rijen.slice(-MAX_RIJEN_TABEL).reverse();
+  for (const r of tonen) {
+    const tr = el('tr');
+    cel(tr, periodeLabel(r.sleutel, prijs.periode));
+    cel(tr, String(r.dagen));
+    cel(tr, fmt.m3Heel(r.m3));
+    cel(tr, euroM3(r.kaal));
+    cel(tr, euroM3(r.jouw));
+    cel(tr, euroM3(r.vast));
+    cel(tr, `${r.voordeel >= 0 ? '+' : '−'}${fmt.euro(Math.abs(r.voordeel))}`, r.voordeel >= 0 ? 'goed' : 'slecht');
+    tbody.append(tr);
+  }
+  const noten = [];
+  if (rijen.length > MAX_RIJEN_TABEL) noten.push(`De tabel toont de laatste ${MAX_RIJEN_TABEL} perioden.`);
+  const laatsteDag = selPeriode[selPeriode.length - 1]?.datum.slice(0, 7);
+  if (prijs.vast === 'cbs' && laatsteDag && laatsteDag > prijs.tarieven.cbsLaatste.maand) {
+    noten.push(`CBS-cijfers zijn er tot en met ${maandNaam(prijs.tarieven.cbsLaatste.maand)}; voor latere maanden geldt dat tarief.`);
+  }
+  if (prijs.soort === 'totaal' && dagen.some((d) => d.jaar > prijs.tarieven.ebLaatste.jaar)) {
+    noten.push(`Energiebelasting na ${prijs.tarieven.ebLaatste.jaar} is nog niet ingevuld; het tarief van ${prijs.tarieven.ebLaatste.jaar} wordt gebruikt.`);
+  }
+  if (selPeriode.some((d) => d.jaar === 2023)) noten.push('Het prijsplafond van 2023 zit niet in de vergelijking; het voordeel over 2023 is daardoor waarschijnlijk iets te hoog.');
+  if (String(staat.data.gas.bron || '').startsWith('Voorbeelddata')) noten.push('Dit is voorbeelddata: de kosten zijn verzonnen.');
+  $('prijs-voetnoot').textContent = noten.join(' ');
+}
+
+function koppelGasprijs() {
+  laadPrijsInstellingen();
+  $('kies-prijssoort').addEventListener('click', (e) => {
+    const knop = e.target.closest('button[data-waarde]'); if (!knop) return;
+    for (const b of $('kies-prijssoort').querySelectorAll('button')) {
+      const aan = b === knop; b.classList.toggle('aan', aan); b.setAttribute('aria-pressed', String(aan));
+    }
+    prijs.soort = knop.dataset.waarde; bewaarPrijsInstellingen(); tekenGasprijs();
+  });
+  $('kies-prijsperiode').addEventListener('click', (e) => {
+    const knop = e.target.closest('button[data-waarde]'); if (!knop) return;
+    for (const b of $('kies-prijsperiode').querySelectorAll('button')) {
+      const aan = b === knop; b.classList.toggle('aan', aan); b.setAttribute('aria-pressed', String(aan));
+    }
+    prijs.periode = knop.dataset.waarde; tekenGasprijs();
+  });
+  $('kies-vast').addEventListener('change', (e) => {
+    prijs.vast = e.target.value; $('blok-eigen').hidden = prijs.vast !== 'eigen'; bewaarPrijsInstellingen(); tekenGasprijs();
+  });
+  const getalVeld = (id, sleutel, max) => $(id).addEventListener('change', (e) => {
+    const v = Number(String(e.target.value).replace(',', '.'));
+    if (Number.isFinite(v) && v >= 0 && v <= max) { prijs[sleutel] = v; bewaarPrijsInstellingen(); tekenGasprijs(); } else e.target.value = prijs[sleutel];
+  });
+  getalVeld('in-eigen-tarief', 'eigen', 5);
+  getalVeld('in-opslag', 'opslag', 2);
+  $('kies-prijsjaar').addEventListener('change', (e) => { prijs.jaar = e.target.value === '' ? '' : Number(e.target.value); tekenGasprijs(); });
+  $('kies-prijsperiodejaar').addEventListener('change', (e) => { prijs.periodeJaar = e.target.value === '' ? '' : Number(e.target.value); tekenGasprijs(); });
+}
+
 // ---------- gebeurtenissen ----------
 function koppel() {
   for (const t of TABS) $(`tab-${t}`).addEventListener('click', () => kiesTab(t));
+  koppelGasprijs();
   document.addEventListener('click', (e) => {
     const knop = e.target.closest('[data-actie]');
     if (!knop) return;
@@ -566,8 +810,9 @@ function koppel() {
   });
 
   let wacht;
-  window.addEventListener('resize', () => { clearTimeout(wacht); wacht = setTimeout(teken, 150); });
-  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', teken);
+  const alles = () => { teken(); tekenGasprijs(); };
+  window.addEventListener('resize', () => { clearTimeout(wacht); wacht = setTimeout(alles, 150); });
+  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', alles);
 }
 
 async function start() {
@@ -580,6 +825,8 @@ async function start() {
     melding('melding-opslag', fout.message, 'fout');
   }
   await startCloud();
+  // fix-9: tarieven voor de uitleg bij de kerncijfers en het tabblad Gasprijs
+  try { prijs.tarieven = await laadTarieven(); if (staat.dagen.length) tekenKerncijfers(); } catch (f) { prijs.fout = f.message; }
 }
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
