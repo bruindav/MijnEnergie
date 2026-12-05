@@ -1,4 +1,4 @@
-<!-- fix-1, bijgewerkt in fix-5 en fix-6 -->
+<!-- fix-1, bijgewerkt in fix-5, fix-6 en fix-9 -->
 # Rekenregels
 
 Overgenomen uit het eerdere gasdashboard. De app en de scripts volgen deze regels.
@@ -24,10 +24,12 @@ Overgenomen uit het eerdere gasdashboard. De app en de scripts volgen deze regel
 - **€ (kosten):** alleen de variabele marktprijs per uur × verbruik, incl. btw, zonder opslag, energiebelasting en vaste kosten.
 - **Kale marktprijs:** kosten ÷ m³ (dus gewogen naar de uren waarin je stookte).
 - **Jouw prijs (dynamisch):** kale marktprijs + opslag (standaard €0,13/m³ incl. btw), en bij "Totaalprijs" plus de energiebelasting van dat jaar.
-- **Energiebelasting gas incl. btw:** zie `data/publiek/energiebelasting_gas.csv` (2022 €0,4902; 2023 €0,5927; 2024 €0,7054; 2025 €0,6995; 2026 €0,7268). Na januari 2027 het tarief van 2027 toevoegen.
+- **Energiebelasting gas incl. btw:** zie `app/data/publiek/energiebelasting_gas.csv` (2022 €0,4902; 2023 €0,5927; 2024 €0,7054; 2025 €0,6995; 2026 €0,7268). Na januari 2027 het tarief van 2027 toevoegen.
 - **Vast tarief (CBS):** CBS 85592NED, gemiddeld leveringstarief van vaste én variabele contracten (een aparte reeks voor alleen vast bestaat niet). Ontbreekt een maand, dan geldt de laatst bekende maand.
 - **Voordeel:** (vast − jouw prijs) × m³. Positief betekent dat dynamisch goedkoper was.
-- **Actuele dagprijs:** TTF day-ahead (gasdag) per m³ excl. btw; incl. btw = × 1,21.
+- **Actuele dagprijs (fix-9):** kale marktprijs per gasdag (06:00–06:00) per m³ excl. btw, gemiddeld over de uren; in de app incl. btw = × 1,21. De publicatie-workflow haalt elke ochtend de laatste 60 dagen op (`scripts/haal_dagprijzen.py`, bron EnergyZero, reserve easyEnergy) en zet ze in `data/dagprijzen.json` naast de app. Lukt dat niet, dan toont de app "niet beschikbaar".
+- **Prijzen per periode (fix-9):** alleen dagen met kosten én verbruik. Kale marktprijs = Σ€ ÷ Σm³. Vast tarief (CBS) = verbruiksgewogen gemiddelde van de maandtarieven. Jouw prijs = kale marktprijs + opslag. Bij totaalprijs komt de (verbruiksgewogen) energiebelasting bij beide; het voordeel verandert daardoor niet.
+- **Gemiddelde gasprijs bij de kerncijfers (fix-9):** de info-knop bij "Gaskosten (marktprijs)" toont Σ€ ÷ Σm³ van die periode en wat er wel (btw) en niet (opslag, energiebelasting, netbeheer, vaste kosten) in zit.
 
 ## Bekende beperkingen
 - Het prijsplafond van 2023 (€1,45/m³ tot 1.200 m³) zit niet in de vergelijking, dus het voordeel over 2023 is waarschijnlijk iets overschat.

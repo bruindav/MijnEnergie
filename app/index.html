@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <!-- fix-1: eerste versie van de MijnEnergie-webapp (tabblad Verbruik + Gegevens). -->
+<!-- fix-9: tabblad Gasprijs (actuele dagprijs, gemiddelde prijzen, voordeel t.o.v. vast). -->
 <!-- fix-8: app-icoon (favicon, beginscherm) en webmanifest. -->
 <!-- fix-6: keuze gas/stroom in het tabblad Verbruik; teksten met data-label volgen de gekozen drager. -->
 <!-- fix-5: jaarkeuze bij de kerncijfers. -->
@@ -129,11 +130,96 @@
     </div>
   </section>
 
-  <!-- ===================== Gasprijs ===================== -->
+  <!-- ===================== Gasprijs (fix-9) ===================== -->
   <section id="paneel-gasprijs" role="tabpanel" aria-labelledby="tab-gasprijs" hidden>
-    <div class="card leeg">
-      <h2>Gasprijs volgt in de volgende versie</h2>
-      <p>Hier komen de actuele gasprijs en de vergelijking van je dynamische contract met een vast contract (CBS-gemiddelde of je eigen tarief).</p>
+    <div class="card">
+      <h2>Actuele gasprijs</h2>
+      <div class="actueel">
+        <div>
+          <div class="muted" id="actueel-datum">Nog niet beschikbaar</div>
+          <div class="big" id="actueel-prijs">—</div>
+          <div class="muted" id="actueel-uitleg"></div>
+        </div>
+        <div class="chart" id="grafiek-dagprijs"></div>
+      </div>
+      <p class="muted" id="actueel-bron"></p>
+    </div>
+
+    <div class="card">
+      <h2>Instellingen</h2>
+      <div class="instellingen bar">
+        <div class="seg" role="group" aria-label="Soort prijs" id="kies-prijssoort">
+          <button type="button" data-waarde="levering" class="aan" aria-pressed="true">Leveringstarief</button>
+          <button type="button" data-waarde="totaal">Totaalprijs (incl. energiebelasting)</button>
+        </div>
+        <label class="fld-inline">Vergelijk met
+          <select id="kies-vast" aria-label="Vergelijk met">
+            <option value="cbs">CBS-gemiddelde</option>
+            <option value="eigen">Eigen vast tarief</option>
+          </select>
+        </label>
+        <label class="fld-inline" id="blok-eigen" hidden>Eigen tarief €/m³ <input type="number" id="in-eigen-tarief" min="0" max="5" step="0.001" value="1.25"></label>
+        <label class="fld-inline">Opslag €/m³ <input type="number" id="in-opslag" min="0" max="2" step="0.001" value="0.13"></label>
+      </div>
+      <p class="muted">Alle bedragen incl. btw. <b>Kale marktprijs</b>: wat je per m³ aan marktprijs betaalde, gewogen naar de uren waarin je stookte. <b>Jouw prijs</b>: kale marktprijs plus de opslag van je leverancier. <b>Vast tarief</b>: het CBS-gemiddelde leveringstarief van die maand of je eigen tarief. Bij totaalprijs komt de energiebelasting bij allebei. Vaste leveringskosten en netbeheer tellen niet mee.</p>
+    </div>
+
+    <div class="card leeg" id="prijs-geen-data" hidden>
+      <h2>Nog geen gasdata met kosten</h2>
+      <p>Voor de vergelijking zijn dagen met gasverbruik én kosten (marktprijs) nodig, zoals in de uurexports van je dynamische leverancier. Meterstanden hebben geen kosten.</p>
+      <div class="bar">
+        <button type="button" class="knop primair" data-actie="naar-gegevens">Gegevens inladen</button>
+        <button type="button" class="knop" data-actie="voorbeeld">Voorbeelddata bekijken</button>
+      </div>
+    </div>
+
+    <div id="prijs-met-data" hidden>
+      <details class="fold" open>
+        <summary><h2>Gemiddelde gasprijs <span id="prijs-jaar-titel"></span></h2></summary>
+        <div class="bar"><label class="fld-inline">Jaar <select id="kies-prijsjaar" aria-label="Jaar voor de gemiddelde prijs"></select></label></div>
+        <div class="tiles" id="prijs-tegels"></div>
+        <p class="muted" id="prijs-uitleg"></p>
+      </details>
+
+      <details class="card fold" open>
+        <summary><h2>Prijs per periode</h2></summary>
+        <div class="bar">
+          <div class="seg" role="group" aria-label="Periode" id="kies-prijsperiode">
+            <button type="button" data-waarde="dag">Dag</button>
+            <button type="button" data-waarde="week">Week</button>
+            <button type="button" data-waarde="maand" class="aan" aria-pressed="true">Maand</button>
+            <button type="button" data-waarde="jaar">Jaar</button>
+          </div>
+          <select id="kies-prijsperiodejaar" aria-label="Jaar"></select>
+        </div>
+        <div class="chart" id="grafiek-prijs"></div>
+        <div class="legend">
+          <span><i class="sw sw-lijn sw-s1"></i>Jouw prijs</span>
+          <span><i class="sw sw-streep"></i>Vast tarief</span>
+          <span><i class="sw sw-lijn sw-s3"></i>Kale marktprijs</span>
+        </div>
+      </details>
+
+      <details class="card fold" open>
+        <summary><h2>Voordeel ten opzichte van vast</h2></summary>
+        <p class="muted">(Vast tarief − jouw prijs) × verbruik. Boven de nul was dynamisch goedkoper.</p>
+        <div class="chart" id="grafiek-voordeel"></div>
+        <div class="legend">
+          <span><i class="sw sw-plus"></i>Dynamisch goedkoper</span>
+          <span><i class="sw sw-min"></i>Dynamisch duurder</span>
+        </div>
+      </details>
+
+      <details class="card fold">
+        <summary><h2>Tabel per periode</h2></summary>
+        <div class="tw">
+          <table id="tabel-prijs">
+            <thead><tr><th>Periode</th><th>Dagen</th><th>m³</th><th>Kale marktprijs</th><th>Jouw prijs</th><th>Vast tarief</th><th>Voordeel</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <p class="muted" id="prijs-voetnoot"></p>
+      </details>
     </div>
   </section>
 

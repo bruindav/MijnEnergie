@@ -1,4 +1,4 @@
-<!-- fix-1 -->
+<!-- fix-1, bijgewerkt in fix-9 (pad tarieven) -->
 # Overdracht: eerder gasverbruik-dashboard
 
 Samenvatting van het eerdere dashboard (een claude.ai-artifact, stand 5 december 2026). Dat dashboard is het uitgangspunt voor MijnEnergie. Persoonlijke gegevens (verbruik, EAN-code, klantnummer, adres) zijn hier bewust weggelaten, omdat deze repo publiek is.
@@ -21,7 +21,7 @@ Samenvatting van het eerdere dashboard (een claude.ai-artifact, stand 5 december
 ## Databronnen
 - Verbruiksoverzicht van de leverancier (uurwaarden; oud formaat met kolom "Verbruik (€)", nieuw formaat met kolom "Marktprijskosten").
 - KNMI De Bilt (station 260): daggemiddelde, minimum- en maximumtemperatuur.
-- CBS 85592NED: gemiddeld leveringstarief gas per maand (`data/publiek/cbs_leveringstarief.csv`).
+- CBS 85592NED: gemiddeld leveringstarief gas per maand (`app/data/publiek/cbs_leveringstarief.csv`).
 - Actuele dagprijs gas (TTF day-ahead), bijvoorbeeld via jeroen.nl.
 
 ## Nieuwe export toevoegen
@@ -33,4 +33,4 @@ Zie `scripts/README.md`.
 - Eigen vast tarief als standaard onthouden.
 - Historie van de dagelijkse actuele prijs bijhouden.
 - Afweging hybride warmtepomp: totaalprijs per m³ als invoer.
-- De dagelijkse prijs-update draait nog voor het oude dashboard; in MijnEnergie komt daar een eigen oplossing voor (fix-2).
+- De dagelijkse prijs-update draait nog voor het oude dashboard; MijnEnergie haalt de dagprijs sinds fix-9 zelf op bij elke publicatie.

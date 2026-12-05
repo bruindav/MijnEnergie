@@ -8,3 +8,6 @@ gasverbruik_per_dag.csv
 mijnenergie-backup-*.json
 __pycache__/
 .DS_Store
+
+# fix-9: wordt bij publicatie opgehaald, niet in de repo
+app/data/dagprijzen.json
