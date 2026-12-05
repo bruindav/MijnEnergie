@@ -37,7 +37,9 @@ const bedrag = (v, max) => {
 const DATUM = /^\d{4}-\d{2}-\d{2}$/;
 export const MAX_CONTRACTEN = 30;
 
-/** fix-15: controleert één contractperiode (bedragen incl. btw). Geeft null bij ongeldige invoer. */
+export const PERIODES = ['dag', 'maand', 'jaar'];
+
+/** fix-15: controleert één contractperiode. Bedragen staan zoals op het contract: excl. of incl. btw, vaste kosten per dag, maand of jaar. */
 export function schoonContract(c) {
   if (!c || typeof c !== 'object') return null;
   const id = typeof c.id === 'string' && /^[a-z0-9]{1,16}$/.test(c.id) ? c.id : null;
@@ -50,13 +52,25 @@ export function schoonContract(c) {
     leverancier: String(c.leverancier ?? '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 40),
     soort: c.soort === 'vast' ? 'vast' : 'dynamisch',
     van, tot,
+    exclBtw: c.exclBtw === true,
+    vastPer: PERIODES.includes(c.vastPer) ? c.vastPer : 'maand',
     gasTarief: bedrag(c.gasTarief, 5) ?? 0,
-    gasOpslag: bedrag(c.gasOpslag, 2) ?? 0,
+    gasOpslag: bedrag(c.gasOpslag, 5) ?? 0,
     stroomTarief: bedrag(c.stroomTarief, 5) ?? 0,
     inclEb: c.inclEb === true,
-    gasVastrecht: bedrag(c.gasVastrecht, 100) ?? 0,
-    stroomVastrecht: bedrag(c.stroomVastrecht, 100) ?? 0,
+    gasVastrecht: bedrag(c.gasVastrecht, 2000) ?? 0,
+    stroomVastrecht: bedrag(c.stroomVastrecht, 2000) ?? 0,
+    // netbeheer volgens het contract; null = uit de netbeheertabel of het eigen bedrag per jaar
+    gasNetbeheer: bedrag(c.gasNetbeheer, 2000),
+    stroomNetbeheer: bedrag(c.stroomNetbeheer, 2000),
   };
+}
+
+/** Vast bedrag (zoals op het contract) omgerekend naar één dag. */
+export function perDag(v, per, maand) {
+  if (per === 'dag') return v;
+  if (per === 'jaar') return v / dagenInJaar(Number(maand.slice(0, 4)));
+  return v / dagenInMaand(maand);
 }
 
 /** fix-15: netbeheerders per drager, postcode en eigen bedragen per jaar (per maand, incl. btw). */
@@ -103,8 +117,9 @@ export function contractenVan(k, opslag) {
   if (k.contracten && k.contracten.length) return k.contracten;
   if (k.contracten) return [];
   return [{
-    id: 'c1', leverancier: '', soort: 'dynamisch', van: '', tot: '', gasTarief: 0, gasOpslag: opslag,
-    stroomTarief: k.stroomTarief, inclEb: false, gasVastrecht: k.gasVastrecht, stroomVastrecht: k.stroomVastrecht, gemigreerd: true,
+    id: 'c1', leverancier: '', soort: 'dynamisch', van: '', tot: '', exclBtw: false, vastPer: 'maand', gasTarief: 0, gasOpslag: opslag,
+    stroomTarief: k.stroomTarief, inclEb: false, gasVastrecht: k.gasVastrecht, stroomVastrecht: k.stroomVastrecht,
+    gasNetbeheer: null, stroomNetbeheer: null, gemigreerd: true,
   }];
 }
 
@@ -202,8 +217,8 @@ export async function laadStroomTarieven() {
   return { eb, vermindering, laatste: Math.max(...eb.keys()) };
 }
 
-const dagenInMaand = (maand) => { const [j, m] = maand.split('-').map(Number); return new Date(Date.UTC(j, m, 0)).getUTCDate(); };
-const dagenInJaar = (j) => ((j % 4 === 0 && j % 100 !== 0) || j % 400 === 0 ? 366 : 365);
+function dagenInMaand(maand) { const [j, m] = maand.split('-').map(Number); return new Date(Date.UTC(j, m, 0)).getUTCDate(); }
+function dagenInJaar(j) { return (j % 4 === 0 && j % 100 !== 0) || j % 400 === 0 ? 366 : 365; }
 
 /**
  * Kosten per maand. invoer:
@@ -239,9 +254,19 @@ export function kostenPerMaand({ gas, stroom }, t, inst, welke = 'samen') {
   const ebGas = (jaar) => ebTarief(t.gas, jaar);
   const ebStroom = (jaar) => t.stroom.eb.get(jaar) ?? t.stroom.eb.get(t.stroom.laatste);
   const beginjaar = (c, jaar) => (c.van ? Number(c.van.slice(0, 4)) : jaar);
-  // Leveringstarief incl. btw zonder energiebelasting; "incl. EB" rekent terug met de energiebelasting van het beginjaar.
-  const levGas = (c, jaar) => (c.inclEb ? Math.max(0, c.gasTarief - ebGas(beginjaar(c, jaar))) : c.gasTarief);
-  const levStroom = (c, jaar) => (c.inclEb ? Math.max(0, c.stroomTarief - ebStroom(beginjaar(c, jaar))) : c.stroomTarief);
+  // Contractbedrag naar excl. btw (het contract kan excl. of incl. btw zijn).
+  const excl = (c, v, voet) => (c.exclBtw ? v : v / (1 + voet));
+  // Prijs per eenheid excl. btw en zonder energiebelasting; "incl. EB" haalt de energiebelasting van het beginjaar eraf.
+  const zonderEb = (c, v, eb, jaar, voet) => Math.max(0, excl(c, v, voet) - (c.inclEb ? eb(beginjaar(c, jaar)) / (1 + voet) : 0));
+  // Netbeheer per dag excl. btw: uit het contract, anders eigen bedrag per jaar of de tabel.
+  const netbeheerDag = (m, c, drager, jaar, voet) => {
+    const uitContract = c ? c[`${drager}Netbeheer`] : null;
+    if (uitContract !== null && uitContract !== undefined) return excl(c, perDag(uitContract, c.vastPer, m.maand), voet);
+    const nb = netbeheerPerMaand(k, t.netbeheer, drager, jaar);
+    if (nb.bron === 'onbekend') m.netbeheerOnbekend.add(`${drager} ${jaar}`);
+    return nb.bedrag / (1 + voet) / dagenInMaand(m.maand);
+  };
+  const vastrechtDag = (m, c, drager, voet) => (c ? excl(c, perDag(c[`${drager}Vastrecht`], c.vastPer, m.maand), voet) : 0);
 
   if (welke !== 'stroom') {
     for (const d of gas) {
@@ -250,16 +275,14 @@ export function kostenPerMaand({ gas, stroom }, t, inst, welke = 'samen') {
       const jaar = Number(d.datum.slice(0, 4));
       const c = contractOp(contracten, d.datum);
       const ebExcl = ebGas(jaar) / (1 + voet);
-      const nb = netbeheerPerMaand(k, t.netbeheer, 'gas', jaar);
-      if (nb.bron === 'onbekend') m.netbeheerOnbekend.add(`gas ${jaar}`);
-      const netbeheer = nb.bedrag / (1 + voet) / dagenInMaand(m.maand);
-      const vastrecht = c ? c.gasVastrecht / (1 + voet) / dagenInMaand(m.maand) : 0;
+      const netbeheer = netbeheerDag(m, c, 'gas', jaar, voet);
+      const vastrecht = vastrechtDag(m, c, 'gas', voet);
       const m3 = d.m3 || 0;
       const metPrijs = d.euro !== null && d.euro !== undefined;
       let verbruik = 0; let opslag = 0; let geleverd = false;
       if (!c) m.dagenZonderContract++;
-      else if (c.soort === 'vast') { verbruik = m3 * levGas(c, jaar) / (1 + voet); geleverd = true; }
-      else if (metPrijs) { verbruik = d.euro / (1 + voet); opslag = m3 * c.gasOpslag / (1 + voet); geleverd = true; }
+      else if (c.soort === 'vast') { verbruik = m3 * zonderEb(c, c.gasTarief, ebGas, jaar, voet); geleverd = true; }
+      else if (metPrijs) { verbruik = d.euro / (1 + voet); opslag = m3 * zonderEb(c, c.gasOpslag, ebGas, jaar, voet); geleverd = true; }
       else if (m3 > 0) m.gasZonderKosten += m3;
       if (c) m.contracten.add(c.id);
       const vastLevering = (inst.vastGas === 'cbs' ? cbsTarief(t.gas, d.datum.slice(0, 7)) : inst.vastGas) / (1 + voet);
@@ -278,14 +301,12 @@ export function kostenPerMaand({ gas, stroom }, t, inst, welke = 'samen') {
       // Saldering (tot 2027): teruglevering wordt verrekend met verbruik; hier per dag benaderd.
       const netto = (d.kwh_normaal || 0) + (d.kwh_dal || 0) - (d.terug_normaal || 0) - (d.terug_dal || 0);
       const ebExcl = ebStroom(jaar) / (1 + voet);
-      const nb = netbeheerPerMaand(k, t.netbeheer, 'stroom', jaar);
-      if (nb.bron === 'onbekend') m.netbeheerOnbekend.add(`stroom ${jaar}`);
-      const netbeheer = nb.bedrag / (1 + voet) / dagenInMaand(m.maand);
-      const vastrecht = c ? c.stroomVastrecht / (1 + voet) / dagenInMaand(m.maand) : 0;
+      const netbeheer = netbeheerDag(m, c, 'stroom', jaar, voet);
+      const vastrecht = vastrechtDag(m, c, 'stroom', voet);
       const vmIncl = k.vermindering ? (t.stroom.vermindering.get(jaar) ?? 0) : 0;
       const vm = -(vmIncl / (1 + voet)) / dagenInJaar(jaar);
       if (!c) m.dagenZonderContract++; else m.contracten.add(c.id);
-      const verbruik = c ? netto * levStroom(c, jaar) / (1 + voet) : 0;
+      const verbruik = c ? netto * zonderEb(c, c.stroomTarief, ebStroom, jaar, voet) : 0;
       telDag(m, d.datum,
         { verbruik, eb: netto * ebExcl, vastrecht, netbeheer, vermindering: vm },
         { levering: c ? netto * k.stroomVastTarief / (1 + voet) : 0, eb: netto * ebExcl, vastrecht, netbeheer, vermindering: vm });

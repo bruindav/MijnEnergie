@@ -175,7 +175,7 @@
 
       <details class="card fold" id="kosten-instellingen">
         <summary><h2>Contracten en vaste kosten<span class="adres-naam" id="kosten-adres"></span></h2></summary>
-        <p class="muted">Leg per periode vast welk contract je had. Bedragen zijn inclusief btw en gelden voor het gekozen adres.</p>
+        <p class="muted">Leg per periode vast welk contract je had, met de bedragen zoals ze op je contract staan. Ze gelden voor het gekozen adres.</p>
 
         <h3 class="sub">Contracten</h3>
         <ul class="adreslijst" id="contractlijst"></ul>
@@ -192,17 +192,28 @@
             <label>Tot en met (leeg = loopt nog)<input type="date" id="in-contract-tot"></label>
           </div>
           <div class="kosten-velden">
+            <label>Bedragen op je contract
+              <span class="seg" role="group" aria-label="Btw" id="kies-contractbtw">
+                <button type="button" data-waarde="excl">excl. btw</button>
+                <button type="button" data-waarde="incl" class="aan" aria-pressed="true">incl. btw</button>
+              </span>
+            </label>
+            <label>Vaste kosten per<select id="kies-vastper"><option value="dag">dag</option><option value="maand">maand</option><option value="jaar">jaar</option></select></label>
+          </div>
+          <div class="kosten-velden">
             <fieldset><legend>Gas</legend>
-              <label data-soort="vast">Leveringstarief (€ per m³)<input type="number" step="0.0001" min="0" max="5" data-contract="gasTarief"></label>
-              <label data-soort="dynamisch">Opslag leverancier (€ per m³)<input type="number" step="0.0001" min="0" max="2" data-contract="gasOpslag"></label>
-              <label>Vaste leveringskosten (€ per maand)<input type="number" step="0.01" min="0" max="100" data-contract="gasVastrecht"></label>
+              <label data-soort="vast">Leveringstarief (€ per m³)<input type="number" step="0.00001" min="0" max="5" data-contract="gasTarief"></label>
+              <label data-soort="dynamisch">Inkoopvergoeding / opslag (€ per m³)<input type="number" step="0.00001" min="0" max="5" data-contract="gasOpslag"></label>
+              <label><span>Vaste leveringskosten (€ per <span class="vast-per">maand</span>)</span><input type="number" step="0.01" min="0" max="2000" data-contract="gasVastrecht"></label>
+              <label><span>Netbeheerkosten (€ per <span class="vast-per">maand</span>, leeg = tabel)</span><input type="number" step="0.01" min="0" max="2000" data-contract="gasNetbeheer" data-leeg="ja"></label>
             </fieldset>
             <fieldset><legend>Stroom</legend>
-              <label><span data-soort="vast">Leveringstarief (€ per kWh)</span><span data-soort="dynamisch">Gemiddelde prijs incl. opslag (€ per kWh)</span><input type="number" step="0.0001" min="0" max="5" data-contract="stroomTarief"></label>
-              <label>Vaste leveringskosten (€ per maand)<input type="number" step="0.01" min="0" max="100" data-contract="stroomVastrecht"></label>
+              <label><span data-soort="vast">Leveringstarief (€ per kWh)</span><span data-soort="dynamisch">Gemiddelde prijs incl. opslag (€ per kWh)</span><input type="number" step="0.00001" min="0" max="5" data-contract="stroomTarief"></label>
+              <label><span>Vaste leveringskosten (€ per <span class="vast-per">maand</span>)</span><input type="number" step="0.01" min="0" max="2000" data-contract="stroomVastrecht"></label>
+              <label><span>Netbeheerkosten (€ per <span class="vast-per">maand</span>, leeg = tabel)</span><input type="number" step="0.01" min="0" max="2000" data-contract="stroomNetbeheer" data-leeg="ja"></label>
             </fieldset>
           </div>
-          <label class="vinkje"><input type="checkbox" id="in-incl-eb"> Tarieven zijn inclusief energiebelasting</label>
+          <label class="vinkje"><input type="checkbox" id="in-incl-eb"> Tarieven per m³ en kWh zijn inclusief energiebelasting ("incl. btw en overheidsheffingen")</label>
           <p class="muted" id="contract-hint"></p>
           <div class="bar">
             <button type="submit" class="knop primair">Bewaren</button>
