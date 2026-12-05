@@ -1,3 +1,4 @@
+# fix-13: controleert ook het temperatuurbereik van Open-Meteo (archief tot gisteren + recente dagen) ter info.
 # fix-12: controleert ook of de geocoder van Open-Meteo een postcode vindt (ter info).
 # fix-9: controleert ook of de gasprijsbron bereikbaar is (alleen ter info, faalt nooit).
 # fix-2: snelle controle op elke pull request: JavaScript-syntax en Python-scripts compileren.
@@ -27,3 +28,9 @@ jobs:
         run: python3 scripts/haal_dagprijzen.py /tmp/dagprijzen.json 10 --vergelijk || true
       - name: Geocoder Open-Meteo (ter info)
         run: curl -s -m 20 'https://geocoding-api.open-meteo.com/v1/search?name=3701&count=1&language=nl&format=json&countryCode=NL' | head -c 400 || true
+      - name: Open-Meteo temperaturen (ter info)
+        run: |
+          VANDAAG=$(date -u +%F); EERDER=$(date -u -d '-10 days' +%F)
+          echo "archief t/m vandaag:"; curl -s -m 20 "https://archive-api.open-meteo.com/v1/archive?latitude=52.27&longitude=4.97&start_date=2026-11-20&end_date=$VANDAAG&daily=temperature_2m_mean,temperature_2m_min,temperature_2m_max&timezone=Europe%2FAmsterdam" | head -c 700; echo
+          echo "archief t/m over 3 dagen:"; curl -s -m 20 "https://archive-api.open-meteo.com/v1/archive?latitude=52.27&longitude=4.97&start_date=2026-11-20&end_date=$(date -u -d '+3 days' +%F)&daily=temperature_2m_mean&timezone=Europe%2FAmsterdam" | head -c 300; echo
+          echo "forecast past_days:"; curl -s -m 20 "https://api.open-meteo.com/v1/forecast?latitude=52.27&longitude=4.97&past_days=10&forecast_days=1&daily=temperature_2m_mean,temperature_2m_min,temperature_2m_max&timezone=Europe%2FAmsterdam" | head -c 700; echo
