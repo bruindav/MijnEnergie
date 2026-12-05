@@ -1,0 +1,23 @@
+# fix-2: snelle controle op elke pull request: JavaScript-syntax en Python-scripts compileren.
+name: Controle
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  controle:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: JavaScript-syntax
+        run: for f in app/js/*.js; do node --check "$f"; done
+      - name: Python-scripts
+        run: python3 -m py_compile scripts/*.py

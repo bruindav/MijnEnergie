@@ -1,11 +1,12 @@
 <!DOCTYPE html>
 <!-- fix-1: eerste versie van de MijnEnergie-webapp (tabblad Verbruik + Gegevens). -->
+<!-- fix-2: lokale database, inloggen met Google + Firebase; CSP staat alleen de Google/Firebase-diensten toe. -->
 <html lang="nl">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'">
+        content="default-src 'self'; script-src 'self' https://apis.google.com; style-src 'self'; img-src 'self' data:; connect-src 'self' https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com; frame-src https://*.firebaseapp.com https://accounts.google.com; object-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <title>MijnEnergie</title>
   <link rel="stylesheet" href="css/style.css">
@@ -122,7 +123,7 @@
   <section id="paneel-gegevens" role="tabpanel" aria-labelledby="tab-gegevens" hidden>
     <div class="card">
       <h2>Verbruik inladen</h2>
-      <p class="muted">Kies een CSV met één regel per dag. Verplichte kolommen: <code>datum</code> (JJJJ-MM-DD) en <code>m3</code>. Optioneel: <code>m3_dag</code>, <code>m3_nacht</code>, <code>euro</code>, <code>temp_gem</code>, <code>temp_min</code>, <code>temp_max</code>, <code>geschat_uren</code>. Zo'n bestand maak je met de scripts in de map <code>scripts/</code> van de repo.</p>
+      <p class="muted">Kies een CSV met één regel per dag. Verplichte kolommen: <code>datum</code> (JJJJ-MM-DD) en <code>m3</code>. Optioneel: <code>m3_dag</code>, <code>m3_nacht</code>, <code>euro</code>, <code>temp_gem</code>, <code>temp_min</code>, <code>temp_max</code>, <code>geschat_uren</code>. Zo'n bestand maak je met de scripts in de map <code>scripts/</code> van de repo; direct inlezen van de exports van je leverancier volgt.</p>
       <div class="bar">
         <label class="knop primair bestand">CSV kiezen<input type="file" id="in-csv" accept=".csv,text/csv"></label>
         <button type="button" class="knop" data-actie="voorbeeld">Voorbeelddata laden</button>
@@ -132,8 +133,13 @@
 
     <div class="card">
       <h2>Opslag en backup</h2>
-      <p class="muted">Je gegevens staan <b>alleen in deze browser op dit apparaat</b>. Er gaat niets naar een server. Maak af en toe een backup: als je de browsergegevens wist, ben je ze anders kwijt.</p>
+      <p class="muted" id="opslag-uitleg"></p>
       <dl class="status" id="opslag-status"></dl>
+      <div class="bar" id="cloud-blok" hidden>
+        <button type="button" class="knop primair" id="knop-inloggen">Inloggen met Google</button>
+        <button type="button" class="knop" id="knop-uitloggen" hidden>Uitloggen</button>
+        <button type="button" class="knop" id="knop-lokaal-naar-cloud" hidden>Lokale gegevens naar de cloud kopiëren</button>
+      </div>
       <div class="bar">
         <button type="button" class="knop" id="knop-backup">Backup downloaden</button>
         <label class="knop bestand">Backup terugzetten<input type="file" id="in-backup" accept=".json,application/json"></label>
@@ -143,7 +149,7 @@
     </div>
   </section>
 
-  <footer class="voet muted">MijnEnergie · fix-1 · Graaddagen = max(0, 18 − gem. temperatuur). Zie <code>docs/rekenregels.md</code>.</footer>
+  <footer class="voet muted">MijnEnergie · fix-2 · Graaddagen = max(0, 18 − gem. temperatuur). Zie <code>docs/rekenregels.md</code>.</footer>
 </div>
 </body>
 </html>

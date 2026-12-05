@@ -1,5 +1,6 @@
-// fix-1: opslaglaag. De rest van de app praat alleen met deze interface, zodat er later
-// een Firebase-variant naast kan komen (zie docs/ontwerp.md, "Opslag").
+// fix-1: opslaglaag. De rest van de app praat alleen met deze interface.
+// fix-2: lokale opslag in IndexedDB (in plaats van localStorage) en cloudopslag in de eigen
+//        Firebase van de eigenaar (zie firebase.js en docs/ontwerp.md, "Opslag").
 //
 // Interface (alle methodes async):
 //   laad()                 -> { gas_dagen: {bron, bijgewerkt, rijen[]} } of null
@@ -7,40 +8,92 @@
 //   wis()                  -> void
 //
 // Backup: exporteerBackup()/leesBackup() werken op elk opslagtype; het bestand is
-// gewone JSON die de gebruiker zelf bewaart.
+// gewone JSON die de gebruiker zelf bewaart. Zo zet je ook data over van lokaal naar Firebase.
 
 import { controleerRijen } from './data.js';
 
-const SLEUTEL = 'mijnenergie.v1';
+const DB_NAAM = 'mijnenergie';
+const DB_VERSIE = 1;
+const STORE = 'datasets';
+const OUDE_SLEUTEL = 'mijnenergie.v1'; // localStorage uit fix-1
 export const BACKUP_FORMAAT = 'mijnenergie-backup';
 export const BACKUP_VERSIE = 1;
 const MAX_BACKUP_BYTES = 20 * 1024 * 1024;
 
-/** Lokaal: alles staat in de browser van dit apparaat (localStorage). */
+function openDb() {
+  return new Promise((ok, fout) => {
+    if (!('indexedDB' in window)) { fout(new Error('Deze browser ondersteunt geen lokale database.')); return; }
+    const verzoek = indexedDB.open(DB_NAAM, DB_VERSIE);
+    verzoek.onupgradeneeded = () => {
+      const db = verzoek.result;
+      if (!db.objectStoreNames.contains(STORE)) db.createObjectStore(STORE);
+    };
+    verzoek.onsuccess = () => ok(verzoek.result);
+    verzoek.onerror = () => fout(verzoek.error || new Error('Lokale database openen mislukt.'));
+  });
+}
+
+function transactie(db, modus, werk) {
+  return new Promise((ok, fout) => {
+    const tx = db.transaction(STORE, modus);
+    const store = tx.objectStore(STORE);
+    let resultaat;
+    Promise.resolve(werk(store)).then((r) => { resultaat = r; });
+    tx.oncomplete = () => ok(resultaat);
+    tx.onerror = () => fout(tx.error || new Error('Lokale database: bewerking mislukt.'));
+    tx.onabort = () => fout(tx.error || new Error('Lokale database: bewerking afgebroken (opslag vol?).'));
+  });
+}
+
+const verzoekAlsBelofte = (verzoek) => new Promise((ok, fout) => {
+  verzoek.onsuccess = () => ok(verzoek.result);
+  verzoek.onerror = () => fout(verzoek.error);
+});
+
+/** Lokaal: alles staat in een database in de browser (IndexedDB) op dit apparaat. */
 export class LokaleOpslag {
-  constructor() { this.naam = 'Alleen op dit apparaat'; }
+  constructor() {
+    this.soort = 'lokaal';
+    this.naam = 'Lokaal, alleen in deze browser op dit apparaat';
+    this.db = null;
+  }
+
+  async verbind() {
+    if (!this.db) {
+      this.db = await openDb();
+      await this.migreerUitLocalStorage();
+    }
+    return this.db;
+  }
+
+  /** Eenmalig: data uit fix-1 (localStorage) overzetten naar IndexedDB. */
+  async migreerUitLocalStorage() {
+    let ruw = null;
+    try { ruw = localStorage.getItem(OUDE_SLEUTEL); } catch { return; }
+    if (!ruw) return;
+    try {
+      const oud = JSON.parse(ruw);
+      if (oud && oud.gas_dagen && Array.isArray(oud.gas_dagen.rijen)) {
+        await transactie(this.db, 'readwrite', (s) => s.put(oud.gas_dagen, 'gas_dagen'));
+      }
+      localStorage.removeItem(OUDE_SLEUTEL);
+    } catch { /* oude data onleesbaar: laten staan, niet crashen */ }
+  }
 
   async laad() {
-    try {
-      const ruw = localStorage.getItem(SLEUTEL);
-      return ruw ? JSON.parse(ruw) : null;
-    } catch {
-      return null;
-    }
+    const db = await this.verbind();
+    const gas = await transactie(db, 'readonly', (s) => verzoekAlsBelofte(s.get('gas_dagen')));
+    return gas ? { gas_dagen: gas } : null;
   }
 
   async bewaar(dataset, data) {
-    const huidig = (await this.laad()) || {};
-    huidig[dataset] = { ...data, bijgewerkt: new Date().toISOString() };
-    try {
-      localStorage.setItem(SLEUTEL, JSON.stringify(huidig));
-    } catch {
-      throw new Error('Opslaan in de browser lukte niet (privévenster of opslag vol). Maak een backup om je gegevens te bewaren.');
-    }
+    const db = await this.verbind();
+    await transactie(db, 'readwrite', (s) => s.put({ ...data, bijgewerkt: new Date().toISOString() }, dataset));
   }
 
   async wis() {
-    try { localStorage.removeItem(SLEUTEL); } catch { /* niets te wissen */ }
+    const db = await this.verbind();
+    await transactie(db, 'readwrite', (s) => s.clear());
   }
 }
 

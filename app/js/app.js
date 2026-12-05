@@ -1,15 +1,19 @@
 // fix-1: koppelt gegevens, berekeningen en grafieken aan de pagina.
+// fix-2: lokale database (IndexedDB) voor iedereen; inloggen met Google + Firebase voor de eigenaar.
 // Veiligheid: gebruikersdata komt alleen via textContent / d3 .text() op de pagina, nooit via innerHTML.
 /* global d3 */
 import { leesBestand, leesCsv, dekking, kaleRijen, controleerRijen } from './data.js';
 import { perPeriode, kerncijfers, maandOverJaren, volleJaren, MIN_DAGEN_MAAND } from './bereken.js';
 import { periodeGrafiek, maandLijnen, spreiding, jaarKleur, fmt } from './grafieken.js';
 import { LokaleOpslag, exporteerBackup, leesBackup } from './opslag.js';
+import { firebaseConfig } from './firebase-config.js';
 
 const MAANDEN = ['januari', 'februari', 'maart', 'april', 'mei', 'juni', 'juli', 'augustus', 'september', 'oktober', 'november', 'december'];
 const $ = (id) => document.getElementById(id);
 
-const opslag = new LokaleOpslag();
+const lokaal = new LokaleOpslag();
+let opslag = lokaal;
+let fb = null; // firebase.js-module, alleen geladen als er een configuratie is
 const staat = {
   dagen: [],
   bron: null,
@@ -111,6 +115,8 @@ function toonStatus() {
   status.replaceChildren();
   const rij = (k, v) => { status.append(el('dt', k), el('dd', v)); };
   rij('Opslag', opslag.naam);
+  if (opslag.soort === 'firebase') rij('Gebruikers-ID', opslag.uid);
+  toonInlog();
   if (!heeft) {
     rij('Gegevens', 'geen');
     $('dekking').textContent = '';
@@ -127,6 +133,69 @@ function toonStatus() {
   if (dk.geschat.length) delen.push(`${dk.geschat.length} dagen bevatten door de leverancier geschatte uren.`);
   if (!dk.heeftTemp) delen.push('Je bestand heeft geen temperaturen, dus graaddagen en temperatuurgrafieken ontbreken.');
   $('dekking').textContent = delen.join(' ');
+}
+
+// ---------- opslag kiezen: lokaal of Firebase ----------
+function toonInlog() {
+  const metCloud = Boolean(firebaseConfig);
+  $('cloud-blok').hidden = !metCloud;
+  const ingelogd = opslag.soort === 'firebase';
+  $('knop-inloggen').hidden = ingelogd;
+  $('knop-uitloggen').hidden = !ingelogd;
+  $('knop-lokaal-naar-cloud').hidden = !ingelogd;
+  $('opslag-uitleg').textContent = ingelogd
+    ? 'Je gegevens staan in je eigen Firebase-database en zijn beschikbaar op elk apparaat waarop je inlogt. Een backup downloaden kan nog steeds.'
+    : 'Je gegevens staan in een lokale database in deze browser op dit apparaat. Er gaat niets naar een server. Maak af en toe een backup: als je de browsergegevens wist, ben je ze anders kwijt.';
+}
+
+async function laadUitOpslag() {
+  const opgeslagen = await opslag.laad();
+  const gas = opgeslagen?.gas_dagen;
+  if (gas?.rijen?.length) {
+    try {
+      const { dagen } = controleerRijen(gas.rijen);
+      await zetGegevens(dagen, gas.bron, false);
+      return;
+    } catch { /* beschadigde opslag: begin leeg */ }
+  }
+  staat.dagen = []; staat.bron = null; staat.bijgewerkt = null;
+  toonStatus();
+}
+
+async function wisselOpslag(gebruiker) {
+  if (!gebruiker) {
+    opslag = lokaal;
+    await laadUitOpslag();
+    return;
+  }
+  const cloud = new fb.FirebaseOpslag(gebruiker);
+  try {
+    opslag = cloud;
+    await laadUitOpslag();
+    melding('melding-opslag', `Ingelogd als ${gebruiker.email || gebruiker.uid}.`, 'ok');
+  } catch (fout) {
+    opslag = lokaal;
+    await laadUitOpslag();
+    if (fb.geenToegang(fout)) {
+      melding('melding-opslag', `Dit account heeft geen toegang tot de cloudopslag van deze installatie. Je gegevens blijven lokaal. (Gebruikers-ID: ${gebruiker.uid})`, 'let-op');
+    } else {
+      melding('melding-opslag', `Cloudopslag niet bereikbaar: ${fout.message}. Je werkt nu lokaal.`, 'fout');
+    }
+    try { await fb.logUit(); } catch { /* al uitgelogd */ }
+  }
+}
+
+async function startCloud() {
+  if (!firebaseConfig) return;
+  try {
+    fb = await import('./firebase.js');
+    await fb.startFirebase(firebaseConfig);
+    fb.bijInlogWijziging((gebruiker) => { wisselOpslag(gebruiker); });
+  } catch (fout) {
+    fb = null;
+    $('cloud-blok').hidden = true;
+    melding('melding-opslag', `Cloudopslag kon niet starten: ${fout.message}`, 'fout');
+  }
 }
 
 // beterAlsLager: true/false kleurt het verschil groen/rood; null = neutraal (bv. graaddagen: het weer is geen prestatie)
@@ -299,11 +368,36 @@ function koppel() {
 
   $('knop-wis').addEventListener('click', async () => {
     // eslint-disable-next-line no-alert
-    if (!window.confirm('Alle gegevens in deze browser wissen? Dit kan niet ongedaan worden gemaakt. Maak eerst een backup als je ze wilt bewaren.')) return;
+    if (!window.confirm(opslag.soort === 'firebase' ? 'Alle gegevens in je cloudopslag wissen? Dit kan niet ongedaan worden gemaakt. Maak eerst een backup als je ze wilt bewaren.' : 'Alle gegevens in deze browser wissen? Dit kan niet ongedaan worden gemaakt. Maak eerst een backup als je ze wilt bewaren.')) return;
     await opslag.wis();
     staat.dagen = []; staat.bron = null; staat.bijgewerkt = null;
     toonStatus();
     melding('melding-opslag', 'Alle gegevens zijn gewist.', 'ok');
+  });
+
+  $('knop-inloggen').addEventListener('click', async () => {
+    if (!fb) return;
+    try { await fb.logIn(); } catch (fout) {
+      if (fout.code !== 'auth/popup-closed-by-user') melding('melding-opslag', `Inloggen mislukt: ${fout.message}`, 'fout');
+    }
+  });
+  $('knop-uitloggen').addEventListener('click', async () => {
+    if (fb) await fb.logUit();
+    melding('melding-opslag', 'Uitgelogd. Je ziet nu de lokale gegevens van deze browser.', 'ok');
+  });
+  $('knop-lokaal-naar-cloud').addEventListener('click', async () => {
+    const lokaleData = await lokaal.laad();
+    const rijen = lokaleData?.gas_dagen?.rijen;
+    if (!rijen?.length) { melding('melding-opslag', 'Er staan geen lokale gegevens in deze browser.', 'let-op'); return; }
+    // eslint-disable-next-line no-alert
+    if (staat.dagen.length && !window.confirm(`De ${rijen.length} lokale dagen vervangen je gegevens in de cloud. Doorgaan?`)) return;
+    try {
+      const { dagen } = controleerRijen(rijen);
+      await zetGegevens(dagen, lokaleData.gas_dagen.bron || 'lokaal');
+      melding('melding-opslag', `${dagen.length} dagen naar de cloud gekopieerd.`, 'ok');
+    } catch (fout) {
+      melding('melding-opslag', `Kopiëren mislukt: ${fout.message}`, 'fout');
+    }
   });
 
   let wacht;
@@ -313,16 +407,13 @@ function koppel() {
 
 async function start() {
   koppel();
-  const opgeslagen = await opslag.laad();
-  const gas = opgeslagen?.gas_dagen;
-  if (gas?.rijen) {
-    try {
-      const { dagen } = controleerRijen(gas.rijen);
-      await zetGegevens(dagen, gas.bron, false);
-      return;
-    } catch { /* beschadigde opslag: begin leeg */ }
+  try {
+    await laadUitOpslag();
+  } catch (fout) {
+    toonStatus();
+    melding('melding-opslag', fout.message, 'fout');
   }
-  toonStatus();
+  await startCloud();
 }
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start);
