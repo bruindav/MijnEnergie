@@ -32,7 +32,7 @@ export const STANDAARD_KOSTEN = {
 
 const bedrag = (v, max) => {
   if (v === null || v === undefined || v === '') return null;
-  const n = Number(v); return Number.isFinite(n) && n >= 0 && n <= max ? Math.round(n * 10000) / 10000 : null;
+  const n = Number(v); return Number.isFinite(n) && n >= 0 && n <= max ? Math.round(n * 100000) / 100000 : null;
 };
 const DATUM = /^\d{4}-\d{2}-\d{2}$/;
 export const MAX_CONTRACTEN = 30;
@@ -73,15 +73,13 @@ export function perDag(v, per, maand) {
   return v / dagenInMaand(maand);
 }
 
-/** fix-15: netbeheerders per drager, postcode en eigen bedragen per jaar (per maand, incl. btw). */
+/** fix-15: netbeheerders per drager en eigen bedragen per jaar (per maand, incl. btw). */
 export function schoonNetbeheer(n) {
   const sleutels = new Set(NETBEHEERDERS.map(([k]) => k));
-  const uit = { stroom: '', gas: '', postcode: '', eigen: {} };
+  const uit = { stroom: '', gas: '', eigen: {} };
   if (!n || typeof n !== 'object') return uit;
   if (sleutels.has(n.stroom)) uit.stroom = n.stroom;
   if (sleutels.has(n.gas)) uit.gas = n.gas;
-  const pc = String(n.postcode ?? '').toUpperCase().replace(/\s/g, '');
-  if (/^\d{4}([A-Z]{2})?$/.test(pc)) uit.postcode = pc;
   if (n.eigen && typeof n.eigen === 'object') {
     for (const [jaar, w] of Object.entries(n.eigen).slice(0, 30)) {
       if (!/^20\d{2}$/.test(jaar) || !w || typeof w !== 'object') continue;
@@ -179,25 +177,6 @@ export function netbeheerPerMaand(k, tabel, drager, jaar) {
   const oud = drager === 'gas' ? k.gasNetbeheer : k.stroomNetbeheer;
   if (oud > 0) return { bedrag: oud, bron: 'oud' };
   return { bedrag: 0, bron: 'onbekend' };
-}
-
-/** fix-15: zoekt de netbeheerder(s) bij een postcode in het EAN-codeboek van EDSN (publiek, zonder sleutel). */
-export async function zoekNetbeheerder(postcode) {
-  const pc = String(postcode).toUpperCase().replace(/\s/g, '');
-  if (!/^\d{4}[A-Z]{2}$/.test(pc)) throw new Error('Vul een volledige postcode in, bijvoorbeeld 1234 AB.');
-  const r = await fetch(`https://gateway.edsn.nl/eancodeboek/v1/gridoperator?postalCode=${encodeURIComponent(pc)}`, { headers: { Accept: 'application/json' } });
-  if (!r.ok) throw new Error(`EAN-codeboek gaf HTTP ${r.status}`);
-  const j = await r.json();
-  const uit = { stroom: '', gas: '' };
-  for (const g of Array.isArray(j.gridOperators) ? j.gridOperators : []) {
-    const naam = String(g.gridOperatorName || '').toLowerCase();
-    const sleutel = NETBEHEERDERS.find(([k]) => naam.includes(k))?.[0];
-    if (!sleutel) continue;
-    const soorten = Array.isArray(g.productTypes) ? g.productTypes.map((p) => String(p).toUpperCase()) : ['ELK', 'GAS'];
-    if (soorten.some((p) => p.startsWith('ELK') || p.startsWith('ELE'))) uit.stroom = uit.stroom || sleutel;
-    if (soorten.some((p) => p.startsWith('GAS'))) uit.gas = uit.gas || sleutel;
-  }
-  return uit;
 }
 
 /** Leest energiebelasting stroom en de vermindering per jaar. */

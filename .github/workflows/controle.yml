@@ -1,4 +1,4 @@
-# fix-15: controleert ook of het EAN-codeboek (netbeheerder per postcode) bereikbaar is en CORS toestaat (ter info).
+# fix-15: tijdelijke controle van het EAN-codeboek weer verwijderd (geeft geen CORS-toestemming, dus niet vanuit de browser te gebruiken).
 # fix-13: tijdelijke diagnose van Open-Meteo weer verwijderd (einddatum na vandaag geeft een fout).
 # fix-12: controleert ook of de geocoder van Open-Meteo een postcode vindt (ter info).
 # fix-9: controleert ook of de gasprijsbron bereikbaar is (alleen ter info, faalt nooit).
@@ -29,6 +29,3 @@ jobs:
         run: python3 scripts/haal_dagprijzen.py /tmp/dagprijzen.json 10 --vergelijk || true
       - name: Geocoder Open-Meteo (ter info)
         run: curl -s -m 20 'https://geocoding-api.open-meteo.com/v1/search?name=3701&count=1&language=nl&format=json&countryCode=NL' | head -c 400 || true
-      - name: EAN-codeboek netbeheerder (ter info)
-        run: |
-          curl -s -m 20 -D - -H 'Origin: https://bruindav.github.io' -H 'Accept: application/json' 'https://gateway.edsn.nl/eancodeboek/v1/gridoperator?postalCode=3511AB' | head -c 1200 || true

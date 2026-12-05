@@ -1,4 +1,4 @@
-// fix-15: contracten per periode en netbeheer per postcode in het tabblad Kosten.
+// fix-15: contracten per periode en netbeheer per netbeheerder in het tabblad Kosten.
 // fix-14: tabblad Kosten (kosten per maand naar onderdeel, vergelijking met vast tarief).
 // fix-13: adressenblok compacter; temperaturen tot gisteren uit het archief, recente dagen uit de verwachting.
 // fix-12: weerlocatie per adres; temperaturen opnieuw ophalen.
@@ -22,7 +22,7 @@ import { periodeGrafiek, maandLijnen, spreiding, jaarKleur, fmt, zetDrager, prij
 import { laadTarieven, laadDagprijzen, prijsPerPeriode, ebTarief, STANDAARD_OPSLAG, BTW } from './gasprijs.js';
 import {
   ONDERDELEN, kostenPerMaand, laadStroomTarieven, schoneKosten, // fix-14
-  NETBEHEERDERS, contractenVan, schoonContract, overlap, sorteerContracten, laadNetbeheer, laadLeveranciers, netbeheerPerMaand, zoekNetbeheerder, MAX_CONTRACTEN, // fix-15
+  NETBEHEERDERS, contractenVan, schoonContract, overlap, sorteerContracten, laadNetbeheer, laadLeveranciers, netbeheerPerMaand, MAX_CONTRACTEN, // fix-15
 } from './kosten.js';
 import { LokaleOpslag, exporteerBackup, leesBackup, HOOFDADRES, schoneNaam, nieuwAdresId } from './opslag.js';
 import { firebaseConfig } from './firebase-config.js';
@@ -1063,8 +1063,7 @@ function kostenJaren() {
 
 function vulNetbeheer() {
   const k = adresKosten();
-  const nb = k.netbeheer || { stroom: '', gas: '', postcode: '', eigen: {} };
-  $('in-postcode').value = nb.postcode ? nb.postcode.replace(/^(\d{4})([A-Z]{2})$/, '$1 $2') : '';
+  const nb = k.netbeheer || { stroom: '', gas: '', eigen: {} };
   const opties = [['', 'Kies…'], ...NETBEHEERDERS];
   vulSelect($('kies-nb-stroom'), opties, nb.stroom);
   vulSelect($('kies-nb-gas'), opties, nb.gas);
@@ -1090,24 +1089,8 @@ function vulNetbeheer() {
 
 async function bewaarNetbeheer(wijziging) {
   const k = adresKosten();
-  const nb = { ...(k.netbeheer || { stroom: '', gas: '', postcode: '', eigen: {} }), ...wijziging };
+  const nb = { ...(k.netbeheer || { stroom: '', gas: '', eigen: {} }), ...wijziging };
   await bewaarKosten({ ...k, netbeheer: nb });
-}
-
-async function zoekNetbeheer() {
-  const pc = $('in-postcode').value;
-  melding('melding-kosten', 'Netbeheerder opzoeken…');
-  try {
-    const gevonden = await zoekNetbeheerder(pc);
-    if (!gevonden.stroom && !gevonden.gas) { melding('melding-kosten', 'Geen bekende netbeheerder gevonden voor deze postcode. Kies hem zelf.', 'fout'); return; }
-    const naam = (s) => NETBEHEERDERS.find(([k]) => k === s)?.[1] || 'onbekend';
-    await bewaarNetbeheer({ postcode: pc.toUpperCase().replace(/\s/g, ''), stroom: gevonden.stroom || adresKosten().netbeheer?.stroom || '', gas: gevonden.gas || adresKosten().netbeheer?.gas || '' });
-    vulNetbeheer();
-    melding('melding-kosten', `Gevonden: stroom ${naam(gevonden.stroom)}, gas ${naam(gevonden.gas)}.`, 'ok');
-  } catch (fout) {
-    const reden = fout instanceof TypeError ? 'de dienst is vanuit de browser niet bereikbaar' : fout.message;
-    melding('melding-kosten', `Opzoeken lukte niet (${reden}). Kies je netbeheerder zelf.`, 'fout');
-  }
 }
 
 async function tekenKosten() {
@@ -1222,8 +1205,6 @@ function koppelKosten() {
     else openContractForm(adresContracten().find((c) => c.id === b.dataset.contract));
   });
   // fix-15: netbeheer
-  $('knop-zoek-netbeheer').addEventListener('click', zoekNetbeheer);
-  $('in-postcode').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); zoekNetbeheer(); } });
   $('netbeheer-form').addEventListener('submit', (e) => e.preventDefault());
   for (const d of ['stroom', 'gas']) {
     $(`kies-nb-${d}`).addEventListener('change', async (e) => { await bewaarNetbeheer({ [d]: e.target.value }); vulNetbeheer(); });

@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <!-- fix-1: eerste versie van de MijnEnergie-webapp (tabblad Verbruik + Gegevens). -->
-<!-- fix-15: contracten per periode, netbeheer per postcode en jaar. -->
+<!-- fix-15: contracten per periode, netbeheer per netbeheerder en jaar. -->
 <!-- fix-14: tabblad Kosten: kosten per maand naar onderdeel, met vergelijking met een vast tarief. -->
 <!-- fix-12: weerlocatie per adres (geocoder Open-Meteo in de CSP), temperaturen opnieuw ophalen. -->
 <!-- fix-10: meerdere adressen (keuze bovenin, beheer onder Gegevens). -->
@@ -16,7 +16,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'self'; script-src 'self' https://apis.google.com; style-src 'self'; img-src 'self' data:; connect-src 'self' https://archive-api.open-meteo.com https://geocoding-api.open-meteo.com https://gateway.edsn.nl https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com; frame-src https://*.firebaseapp.com https://accounts.google.com; object-src 'none'; base-uri 'none'; form-action 'none'">
+        content="default-src 'self'; script-src 'self' https://apis.google.com; style-src 'self'; img-src 'self' data:; connect-src 'self' https://archive-api.open-meteo.com https://geocoding-api.open-meteo.com https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com; frame-src https://*.firebaseapp.com https://accounts.google.com; object-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <title>MijnEnergie</title>
   <link rel="icon" href="icons/icoon.svg" type="image/svg+xml">
@@ -222,9 +222,8 @@
         </form>
 
         <h3 class="sub">Netbeheer</h3>
-        <p class="muted">Netbeheerkosten hangen af van je regio. Zoek je netbeheerder op met je postcode (opgevraagd bij het EAN-codeboek van EDSN) of kies hem zelf. De bedragen per jaar komen uit een tabel; vul een eigen bedrag in als het afwijkt of ontbreekt.</p>
+        <p class="muted">Netbeheerkosten hangen af van je regio. Je netbeheerder staat op je contract of zoek je op met je postcode in het <a href="https://www.eancodeboek.nl/" target="_blank" rel="noopener noreferrer">EAN-codeboek</a>. De bedragen per jaar komen uit een tabel; vul een eigen bedrag in als het afwijkt of ontbreekt. Netbeheerkosten in een contract gaan voor.</p>
         <form class="kosten-velden" id="netbeheer-form">
-          <label>Postcode<span class="rij"><input type="text" id="in-postcode" maxlength="7" autocomplete="postal-code" placeholder="1234 AB"><button type="button" class="knop" id="knop-zoek-netbeheer">Zoek</button></span></label>
           <label>Netbeheerder stroom<select id="kies-nb-stroom"></select></label>
           <label>Netbeheerder gas<select id="kies-nb-gas"></select></label>
         </form>

@@ -105,5 +105,5 @@ De repo is publiek. Daarom staat er **geen** eigen verbruiksdata, EAN-code of kl
 | fix-12 | weerlocatie per adres (plaats of postcode) en temperaturen opnieuw ophalen |
 | fix-13 | adressenblok overzichtelijker; temperaturen ook bij exports met dagen in de toekomst; toekomstige en lege beginperiode weglaten |
 | fix-14 | tabblad Kosten: kosten per maand naar onderdeel (verbruik, opslag, energiebelasting, vaste kosten, vermindering, btw) en vergelijking met vast tarief; tarieven per adres |
-| fix-15 | contracten per periode per adres (leverancier, vast/dynamisch, tarieven, vaste leveringskosten), netbeheer per postcode en jaar uit een tabel |
+| fix-15 | contracten per periode per adres (leverancier, vast/dynamisch, tarieven, vaste leveringskosten), netbeheer per netbeheerder en jaar uit een tabel |
 | later | stroom en P1, historie van dagprijzen, afweging hybride warmtepomp |
