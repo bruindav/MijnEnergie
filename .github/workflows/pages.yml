@@ -1,3 +1,4 @@
+# fix-16: fixnummer (hoogste fix-N in de geschiedenis van main) in de voettekst.
 # fix-9: dagelijks opnieuw publiceren met de actuele gasprijs (data/dagprijzen.json).
 # fix-4: versiestempel tegen oude browsercaches.
 # fix-2: zet de map app/ op GitHub Pages bij elke push naar main.
@@ -28,11 +29,14 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/configure-pages@v5
       - name: Versie stempelen
         run: |
           cp -r app _site
-          scripts/versie_stempel.sh _site "$(date -u +%Y%m%d)-${GITHUB_SHA::7}"
+          FIX="$(git log --format='%s %b' | grep -oE 'fix-[0-9]+' | sort -t- -k2 -n | tail -1 || true)"
+          scripts/versie_stempel.sh _site "$(date -u +%Y%m%d)-${GITHUB_SHA::7}" "${FIX:-onbekend}"
       - name: Actuele gasprijs ophalen
         run: python3 scripts/haal_dagprijzen.py _site/data/dagprijzen.json 60
       - uses: actions/upload-pages-artifact@v3

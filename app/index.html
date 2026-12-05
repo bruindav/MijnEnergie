@@ -8,6 +8,7 @@
 <!-- fix-8: app-icoon (favicon, beginscherm) en webmanifest. -->
 <!-- fix-6: keuze gas/stroom in het tabblad Verbruik; teksten met data-label volgen de gekozen drager. -->
 <!-- fix-5: jaarkeuze bij de kerncijfers. -->
+<!-- fix-16: voettekst toont het fixnummer; de uitleg over graaddagen staat nu bij de graaddagen zelf. -->
 <!-- fix-4: versienummer in de voettekst; bij publicatie krijgen CSS/JS een ?v=-stempel tegen oude caches. -->
 <!-- fix-3: exports van de leverancier inlezen (xlsx/csv, meerdere bestanden); Open-Meteo voor temperaturen. -->
 <!-- fix-2: lokale database, inloggen met Google + Firebase; CSP staat alleen de Google/Firebase-diensten toe. -->
@@ -401,7 +402,7 @@
     </div>
   </section>
 
-  <footer class="voet muted">MijnEnergie · versie <span id="versie">__VERSIE__</span> · Graaddagen = max(0, 18 − gem. temperatuur). Zie <code>docs/rekenregels.md</code>.</footer>
+  <footer class="voet muted">MijnEnergie · <span id="fix">__FIX__</span> · versie <span id="versie">__VERSIE__</span></footer>
 </div>
 </body>
 </html>
