@@ -1,4 +1,5 @@
 // fix-1: koppelt gegevens, berekeningen en grafieken aan de pagina.
+// fix-5: jaarkeuze bij de kerncijfers.
 // fix-4: toont 'lokaal' als versie wanneer de app niet via de publicatie-workflow draait.
 // fix-3: exports van de leverancier (xlsx/csv, meerdere tegelijk) inlezen, samenvoegen en temperaturen aanvullen.
 // fix-2: lokale database (IndexedDB) voor iedereen; inloggen met Google + Firebase voor de eigenaar.
@@ -7,7 +8,7 @@
 import { leesCsv, dekking, kaleRijen, controleerRijen } from './data.js';
 import { leesImportBestand, voegSamen } from './import.js';
 import { vulTemperaturenAan, LOCATIE } from './temperatuur.js';
-import { perPeriode, kerncijfers, maandOverJaren, volleJaren, MIN_DAGEN_MAAND } from './bereken.js';
+import { perPeriode, kerncijfers, standaardKernjaar, maandOverJaren, volleJaren, MIN_DAGEN_MAAND } from './bereken.js';
 import { periodeGrafiek, maandLijnen, spreiding, jaarKleur, fmt } from './grafieken.js';
 import { LokaleOpslag, exporteerBackup, leesBackup } from './opslag.js';
 import { firebaseConfig } from './firebase-config.js';
@@ -27,6 +28,7 @@ const staat = {
   metriek: 'm3',
   maand: null,
   jaarSpreiding: null,
+  kernJaar: null,
 };
 
 // ---------- hulpjes ----------
@@ -79,6 +81,7 @@ async function zetGegevens(dagen, bron, bewaren = true) {
   const jaren = [...new Set(dagen.map((d) => d.jaar))];
   staat.jaar = '';
   staat.jaarSpreiding = jaren[jaren.length - 1];
+  staat.kernJaar = standaardKernjaar(dagen);
   staat.maand = dagen[dagen.length - 1].maand;
   if (bewaren) {
     await opslag.bewaar('gas_dagen', { bron, rijen: kaleRijen(dagen) });
@@ -107,6 +110,7 @@ async function laadVoorbeeld() {
 function vulKeuzes() {
   const jaren = [...new Set(staat.dagen.map((d) => d.jaar))];
   vulSelect($('kies-jaar'), [['', 'Alle jaren'], ...jaren.map((j) => [j, String(j)])], staat.jaar);
+  vulSelect($('kies-kernjaar'), jaren.slice().reverse().map((j) => [j, String(j)]), staat.kernJaar);
   vulSelect($('kies-jaar-spreiding'), [['', 'Geen jaar uitlichten'], ...jaren.map((j) => [j, String(j)])], staat.jaarSpreiding);
   vulSelect($('kies-maand'), MAANDEN.map((m, i) => [i + 1, m]), staat.maand);
 }
@@ -221,28 +225,38 @@ function tegel(label, waarde, eenheid, verschil, beterAlsLager = true, toelichti
   return t;
 }
 
+function korteDatum(s) {
+  return new Date(`${s}T12:00:00Z`).toLocaleDateString('nl-NL', { day: 'numeric', month: 'short' });
+}
+
 function tekenKerncijfers() {
-  const k = kerncijfers(staat.dagen);
+  const k = staat.kernJaar ? kerncijfers(staat.dagen, Number(staat.kernJaar)) : null;
   const tegels = $('tegels');
   tegels.replaceChildren();
   if (!k) {
     $('kern-jaar').textContent = '';
-    $('kern-uitleg').textContent = 'Er is nog geen volledig kalenderjaar in je gegevens; kerncijfers verschijnen zodra dat er is.';
+    $('kern-uitleg').textContent = 'Geen gegevens voor dit jaar.';
     return;
   }
-  const { nu, vorig, verschil } = k;
-  const tov = vorig ? `t.o.v. ${vorig.jaar}` : '';
-  $('kern-jaar').textContent = `${nu.jaar}`;
+  const { nu, vorig, verschil, vol, periode } = k;
+  const deel = vol ? '' : ` (${korteDatum(periode.van)} t/m ${korteDatum(periode.tot)})`;
+  const tov = vorig ? (vol ? `t.o.v. ${vorig.jaar}` : `t.o.v. zelfde periode ${vorig.jaar}`) : '';
+  $('kern-jaar').textContent = `${nu.jaar}${deel}`;
   tegels.append(
     tegel('Gasverbruik', fmt.m3Heel(nu.m3), 'm³', verschil.m3, true, tov),
     tegel('Gaskosten (marktprijs)', fmt.euro(nu.euro), '', verschil.euro, true, tov),
     tegel('Graaddagen', fmt.gd(nu.graaddagen), '', verschil.graaddagen, null, vorig ? `${tov} (hoger = kouder)` : ''),
     tegel('m³ per graaddag', fmt.eff(nu.m3_per_graaddag), '', verschil.m3_per_graaddag, true, vorig ? `${tov} (gecorrigeerd voor het weer)` : ''),
   );
-  $('kern-uitleg').textContent = 'Laatste volledige kalenderjaar. Kosten zijn alleen de variabele marktprijs per uur × verbruik (incl. btw), zonder opslag, energiebelasting en vaste kosten.';
+  const uitleg = [];
+  if (vol) uitleg.push('Volledig kalenderjaar.');
+  else uitleg.push(`Onvolledig jaar: ${nu.dagen} meetdagen van ${korteDatum(periode.van)} t/m ${korteDatum(periode.tot)}.${vorig ? ` Vergeleken met dezelfde datums in ${vorig.jaar}.` : ''}`);
+  if (!vorig) uitleg.push(`Geen vergelijking: ${nu.jaar - 1} heeft te weinig meetdagen in deze periode.`);
+  uitleg.push('Kosten zijn alleen de variabele marktprijs per uur × verbruik (incl. btw), zonder opslag, energiebelasting en vaste kosten.');
+  $('kern-uitleg').textContent = uitleg.join(' ');
   if (nu.m3 !== null) {
-    const zin = [`In ${nu.jaar} verbruikte je ${fmt.m3Heel(nu.m3)} m³ gas.`];
-    if (vorig && verschil.m3 !== null) zin.push(`Dat is ${fmt.pct(verschil.m3)} ten opzichte van ${vorig.jaar}.`);
+    const zin = [`In ${nu.jaar}${deel} verbruikte je ${fmt.m3Heel(nu.m3)} m³ gas.`];
+    if (vorig && verschil.m3 !== null) zin.push(`Dat is ${fmt.pct(verschil.m3)} ten opzichte van ${vol ? vorig.jaar : `dezelfde periode in ${vorig.jaar}`}.`);
     if (vorig && verschil.m3_per_graaddag !== null) {
       zin.push(verschil.m3_per_graaddag < 0
         ? `Gecorrigeerd voor het weer stookte je ${fmt.pct(-verschil.m3_per_graaddag).replace('+', '')} zuiniger.`
@@ -327,6 +341,7 @@ function koppel() {
   segment('kies-metriek', 'metriek');
   $('kies-jaar').addEventListener('change', (e) => { staat.jaar = e.target.value; teken(); });
   $('kies-maand').addEventListener('change', (e) => { staat.maand = Number(e.target.value); tekenMaandtabel(); });
+  $('kies-kernjaar').addEventListener('change', (e) => { staat.kernJaar = Number(e.target.value); tekenKerncijfers(); });
   $('kies-jaar-spreiding').addEventListener('change', (e) => { staat.jaarSpreiding = e.target.value; teken(); });
 
   $('in-csv').addEventListener('change', async (e) => {

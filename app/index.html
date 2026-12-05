@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <!-- fix-1: eerste versie van de MijnEnergie-webapp (tabblad Verbruik + Gegevens). -->
+<!-- fix-5: jaarkeuze bij de kerncijfers. -->
 <!-- fix-4: versienummer in de voettekst; bij publicatie krijgen CSS/JS een ?v=-stempel tegen oude caches. -->
 <!-- fix-3: exports van de leverancier inlezen (xlsx/csv, meerdere bestanden); Open-Meteo voor temperaturen. -->
 <!-- fix-2: lokale database, inloggen met Google + Firebase; CSP staat alleen de Google/Firebase-diensten toe. -->
@@ -43,6 +44,7 @@
     <div id="met-data" hidden>
       <details class="fold" open>
         <summary><h2>Kerncijfers <span id="kern-jaar"></span></h2></summary>
+        <div class="bar"><label class="fld-inline">Jaar <select id="kies-kernjaar" aria-label="Jaar voor de kerncijfers"></select></label></div>
         <div class="tiles" id="tegels"></div>
         <p class="muted" id="kern-uitleg"></p>
       </details>

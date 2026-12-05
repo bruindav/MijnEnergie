@@ -1,3 +1,4 @@
+/* fix-5: label met keuzelijst op één regel. */
 /* fix-3: meldingen met meerdere regels, importopties. */
 /* fix-2: [hidden] wint altijd van display-regels (knoppen, balken). */
 /* fix-1: opmaak MijnEnergie. Kleuren als rollen (CSS-variabelen) met een aparte, gekozen donkere modus.
@@ -140,3 +141,4 @@ tr.onvolledig td, td.onvolledig { color: var(--tekst-2); font-style: italic; }
   .tile .big { font-size: 1.5rem; }
   .tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 }
+.fld-inline { display: inline-flex; align-items: center; gap: 8px; font-size: 0.9rem; color: var(--tekst-2); }
