@@ -1,0 +1,9 @@
+# fix-15: vaste leveringskosten per maand (incl. btw) van enkele leveranciers, als voorstel bij een nieuw contract.
+# Bron: Energievergelijk.nl "Dit betaal je bij de 5 grootste energieleveranciers" (jaarcontract, peildatum 13-05-2026).
+# Bedragen wijzigen geregeld: de gebruiker controleert ze altijd met het eigen contract.
+leverancier,stroom_maand,gas_maand,peildatum
+Budget Thuis,8.99,8.99,2026-05-13
+Eneco,9.99,7.99,2026-05-13
+Essent,10.59,6.99,2026-05-13
+Greenchoice,9.32,8.19,2026-05-13
+Vattenfall,8.99,7.99,2026-05-13

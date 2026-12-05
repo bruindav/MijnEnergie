@@ -1,0 +1,28 @@
+# fix-15: netbeheerkosten per netbeheerder per jaar, incl. btw, voor een standaard huisaansluiting (stroom 3x25A, gas G4/G6), afgerond op hele euro's.
+# Bronnen: Gaslicht.com "Netbeheerkosten 2026" (2025 en 2026) en "Hoe hoog zijn uw netbeheerkosten in 2025?" (2024, stijging 2025);
+# Energievergelijk.nl "Energierekening 2024 hoger door stijgende netbeheerkosten" (stroom 2023 Enexis, Liander, Stedin);
+# Hart van Nederland (stijging 2024 per maand): gas 2023 Enexis en Stedin en Westland 2023 zijn daaruit teruggerekend (opmerking "afgeleid").
+# Lege cel = onbekend; de app vraagt dan om een eigen bedrag. 2022 staat er niet in (alleen totalen gepubliceerd).
+jaar,netbeheerder,stroom_jaar_incl_btw,gas_jaar_incl_btw,opmerking
+2023,enexis,325.89,203.08,gas afgeleid
+2023,liander,346.39,,
+2023,stedin,354.52,206.68,gas afgeleid
+2023,westland,374.66,211.64,afgeleid
+2024,enexis,427,223,
+2024,liander,401,247,
+2024,stedin,424,226,
+2024,coteq,333,226,
+2024,rendo,294,216,
+2024,westland,509,203,
+2025,enexis,476,246,
+2025,liander,456,239,
+2025,stedin,474,259,
+2025,coteq,408,242,
+2025,rendo,387,256,
+2025,westland,521,223,
+2026,enexis,476,266,
+2026,liander,478,267,
+2026,stedin,477,274,
+2026,coteq,456,259,
+2026,rendo,445,263,
+2026,westland,500,231,

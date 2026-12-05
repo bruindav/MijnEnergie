@@ -1,3 +1,4 @@
+// fix-15: contracten per periode en netbeheer per netbeheerder in het tabblad Kosten.
 // fix-14: tabblad Kosten (kosten per maand naar onderdeel, vergelijking met vast tarief).
 // fix-13: adressenblok compacter; temperaturen tot gisteren uit het archief, recente dagen uit de verwachting.
 // fix-12: weerlocatie per adres; temperaturen opnieuw ophalen.
@@ -19,7 +20,10 @@ import { vulTemperaturenAan, LOCATIE, zoekLocatie } from './temperatuur.js';
 import { perPeriode, kerncijfers, standaardKernjaar, maandOverJaren, volleJaren, MIN_DAGEN_MAAND } from './bereken.js';
 import { periodeGrafiek, maandLijnen, spreiding, jaarKleur, fmt, zetDrager, prijsLijnen, voordeelStaven, fmtM3Prijs, periodeLabel, kostenStaven } from './grafieken.js';
 import { laadTarieven, laadDagprijzen, prijsPerPeriode, ebTarief, STANDAARD_OPSLAG, BTW } from './gasprijs.js';
-import { ONDERDELEN, kostenPerMaand, laadStroomTarieven, schoneKosten } from './kosten.js';
+import {
+  ONDERDELEN, kostenPerMaand, laadStroomTarieven, schoneKosten, // fix-14
+  NETBEHEERDERS, contractenVan, schoonContract, overlap, sorteerContracten, laadNetbeheer, laadLeveranciers, netbeheerPerMaand, MAX_CONTRACTEN, // fix-15
+} from './kosten.js';
 import { LokaleOpslag, exporteerBackup, leesBackup, HOOFDADRES, schoneNaam, nieuwAdresId } from './opslag.js';
 import { firebaseConfig } from './firebase-config.js';
 
@@ -865,11 +869,28 @@ function koppelGasprijs() {
   $('kies-prijsperiodejaar').addEventListener('change', (e) => { prijs.periodeJaar = e.target.value === '' ? '' : Number(e.target.value); tekenGasprijs(); });
 }
 
-// ---------- fix-14: tabblad Kosten ----------
-const kostenStaat = { drager: 'samen', jaar: null, stroomTarieven: null, fout: null };
+// ---------- fix-14: tabblad Kosten (fix-15: contracten en netbeheer) ----------
+const kostenStaat = { drager: 'samen', jaar: null, stroomTarieven: null, netbeheer: null, leveranciers: [], fout: null, bewerk: null, soort: 'dynamisch', exclBtw: false };
 const adresKosten = () => schoneKosten(staat.adressen.find((a) => a.id === staat.adres)?.kosten);
+const adresContracten = () => contractenVan(adresKosten(), prijs.opslag);
+const datumKort = (d) => (d ? `${Number(d.slice(8, 10))} ${MAANDEN_KORT[Number(d.slice(5, 7)) - 1]} ${d.slice(0, 4)}` : '');
+const MAANDEN_KORT = ['jan', 'feb', 'mrt', 'apr', 'mei', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec'];
+const euroTarief = (v) => `€ ${nl4(v)}`;
+const nl4 = (v) => Number(v).toLocaleString('nl-NL', { minimumFractionDigits: 2, maximumFractionDigits: 5 });
+const nl2 = (v) => Number(v).toLocaleString('nl-NL', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const leesGetal = (v) => { const t = String(v ?? '').trim().replace(',', '.'); return t === '' ? null : Number(t); };
 
-let kostenFormVan = null; // adres waarvoor het formulier gevuld is; niet opnieuw vullen tijdens het typen
+async function bewaarKosten(kosten, tekst = 'Opgeslagen.') {
+  staat.adressen = staat.adressen.map((a) => (a.id === staat.adres ? { ...a, kosten: schoneKosten(kosten) } : a));
+  try {
+    await opslag.bewaarAdressen(staat.adressen);
+    melding('melding-kosten', tekst, 'ok');
+  } catch (fout) { melding('melding-kosten', `Opslaan mislukt: ${fout.message}`, 'fout'); }
+  toonContracten();
+  tekenKosten();
+}
+
+let kostenFormVan = null; // adres waarvoor de formulieren gevuld zijn; niet opnieuw vullen tijdens het typen
 function vulKostenForm(forceer = false) {
   if (!forceer && kostenFormVan === staat.adres) return;
   kostenFormVan = staat.adres;
@@ -879,26 +900,209 @@ function vulKostenForm(forceer = false) {
     else i.value = k[i.dataset.veld];
   }
   $('kosten-adres').textContent = staat.adressen.length > 1 ? ` · ${adresNaam()}` : '';
+  sluitContractForm();
+  toonContracten();
+  vulNetbeheer();
 }
 
 async function bewaarKostenForm() {
   const nieuw = {};
   for (const i of $('kosten-form').querySelectorAll('[data-veld]')) {
-    nieuw[i.dataset.veld] = i.type === 'checkbox' ? i.checked : Number(String(i.value).replace(',', '.'));
+    nieuw[i.dataset.veld] = i.type === 'checkbox' ? i.checked : leesGetal(i.value);
   }
-  const kosten = schoneKosten({ ...adresKosten(), ...nieuw });
-  staat.adressen = staat.adressen.map((a) => (a.id === staat.adres ? { ...a, kosten } : a));
-  try {
-    await opslag.bewaarAdressen(staat.adressen);
-    melding('melding-kosten', 'Opgeslagen.', 'ok');
-  } catch (fout) { melding('melding-kosten', `Opslaan mislukt: ${fout.message}`, 'fout'); }
-  tekenKosten();
+  await bewaarKosten({ ...adresKosten(), ...nieuw });
+}
+
+// --- contracten ---
+function periodeTekst(c) {
+  if (!c.van && !c.tot) return 'hele periode';
+  if (!c.van) return `t/m ${datumKort(c.tot)}`;
+  if (!c.tot) return `vanaf ${datumKort(c.van)}`;
+  return `${datumKort(c.van)} t/m ${datumKort(c.tot)}`;
+}
+
+function toonContracten() {
+  const lijst = $('contractlijst'); lijst.replaceChildren();
+  const contracten = adresContracten();
+  if (!contracten.length) lijst.append(el('li', 'Nog geen contracten. Voeg er een toe.', 'adres muted'));
+  for (const c of contracten) {
+    const li = el('li', null, 'adres');
+    const kop = el('div', null, 'adres-kop');
+    const tekst = el('div', null, 'adres-tekst');
+    tekst.append(el('div', `${c.leverancier || 'Contract'} · ${c.soort === 'vast' ? 'vast' : 'dynamisch'}`, 'adres-titel'));
+    // Zoals op het contract, met tussen haakjes incl. btw als het contract excl. btw is (21%).
+    const metBtw = (v, dec) => (c.exclBtw ? ` (${dec(v * 1.21)} incl.)` : '');
+    const tarief = (v) => `${euroTarief(v)}${metBtw(v, euroTarief)}`;
+    const vastB = (v) => `€ ${nl2(v)}${metBtw(v, (x) => `€ ${nl2(x)}`)}`;
+    const btwTekst = `${c.exclBtw ? 'excl.' : 'incl.'} btw${c.inclEb ? ', per m³/kWh incl. energiebelasting' : ''}`;
+    const gas = c.soort === 'vast' ? `leveringstarief ${tarief(c.gasTarief)}/m³` : `marktprijs + inkoopvergoeding ${tarief(c.gasOpslag)}/m³`;
+    const nb = (v) => (v === null ? 'netbeheer uit tabel' : `netbeheer ${vastB(v)}`);
+    tekst.append(el('div', `${periodeTekst(c)} · bedragen ${btwTekst}`, 'muted klein'));
+    tekst.append(el('div', `Gas: ${gas} · vaste leveringskosten ${vastB(c.gasVastrecht)} per ${c.vastPer} · ${nb(c.gasNetbeheer)}`, 'muted klein'));
+    tekst.append(el('div', `Stroom: ${tarief(c.stroomTarief)}/kWh · vaste leveringskosten ${vastB(c.stroomVastrecht)} per ${c.vastPer} · ${nb(c.stroomNetbeheer)}`, 'muted klein'));
+    if (c.gemigreerd) tekst.append(el('div', 'Overgenomen uit je eerdere instellingen. Vul leverancier en periode aan via Wijzig.', 'muted klein'));
+    const knoppen = el('div', null, 'adres-knoppen');
+    const wijzig = el('button', 'Wijzig', 'knop'); wijzig.type = 'button'; wijzig.dataset.contract = c.id; wijzig.dataset.doe = 'wijzig';
+    const weg = el('button', 'Verwijder', 'knop'); weg.type = 'button'; weg.dataset.contract = c.id; weg.dataset.doe = 'verwijder';
+    knoppen.append(wijzig, weg);
+    kop.append(tekst, knoppen); li.append(kop);
+    if (kostenStaat.bewerk === c.id) li.classList.add('gekozen');
+    lijst.append(li);
+  }
+  $('knop-contract-nieuw').hidden = contracten.length >= MAX_CONTRACTEN || kostenStaat.bewerk !== null;
+}
+
+function zetSoort(soort) {
+  kostenStaat.soort = soort;
+  for (const b of $('kies-contractsoort').querySelectorAll('button')) {
+    const aan = b.dataset.waarde === soort; b.classList.toggle('aan', aan); b.setAttribute('aria-pressed', String(aan));
+  }
+  for (const e of $('contract-form').querySelectorAll('[data-soort]')) e.hidden = e.dataset.soort !== soort;
+}
+
+function zetBtw(excl) {
+  kostenStaat.exclBtw = excl;
+  for (const b of $('kies-contractbtw').querySelectorAll('button')) {
+    const aan = (b.dataset.waarde === 'excl') === excl; b.classList.toggle('aan', aan); b.setAttribute('aria-pressed', String(aan));
+  }
+}
+function zetVastPer(per) {
+  $('kies-vastper').value = per;
+  for (const s of $('contract-form').querySelectorAll('.vast-per')) s.textContent = per;
+}
+
+function openContractForm(c) {
+  const contracten = adresContracten();
+  const nieuw = !c;
+  if (nieuw) {
+    const laatste = sorteerContracten(contracten).at(-1);
+    let van = '';
+    if (laatste?.tot) { const d = new Date(`${laatste.tot}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + 1); van = d.toISOString().slice(0, 10); }
+    c = { id: '', leverancier: '', soort: 'dynamisch', van, tot: '', exclBtw: false, vastPer: 'maand', gasTarief: 0, gasOpslag: prijs.opslag, stroomTarief: 0.30, inclEb: false, gasVastrecht: 0, stroomVastrecht: 0, gasNetbeheer: null, stroomNetbeheer: null };
+  }
+  kostenStaat.bewerk = nieuw ? 'nieuw' : c.id;
+  const f = $('contract-form');
+  $('in-leverancier').value = c.leverancier;
+  $('in-contract-van').value = c.van; $('in-contract-tot').value = c.tot;
+  for (const i of f.querySelectorAll('[data-contract]')) { const v = c[i.dataset.contract]; i.value = v === null || v === undefined || (v === 0 && !i.dataset.leeg) ? '' : v; }
+  $('in-incl-eb').checked = c.inclEb;
+  zetSoort(c.soort); zetBtw(c.exclBtw); zetVastPer(c.vastPer);
+  $('contract-hint').textContent = '';
+  f.hidden = false;
+  toonContracten();
+  $('in-leverancier').focus();
+}
+
+function sluitContractForm() {
+  kostenStaat.bewerk = null;
+  $('contract-form').hidden = true;
+  toonContracten();
+}
+
+function stelLeverancierVoor() {
+  const naam = $('in-leverancier').value.trim().toLowerCase();
+  const l = kostenStaat.leveranciers.find((x) => x.naam.toLowerCase() === naam);
+  if (!l) { $('contract-hint').textContent = ''; return; }
+  const veld = (n) => $('contract-form').querySelector(`[data-contract="${n}"]`);
+  const ingevuld = [];
+  if (kostenStaat.exclBtw || $('kies-vastper').value !== 'maand') {
+    $('contract-hint').textContent = `Bekende vaste leveringskosten van ${l.naam} (jaarcontract, peildatum ${datumKort(l.peildatum)}): stroom € ${nl2(l.stroom)}, gas € ${nl2(l.gas)} per maand incl. btw. Controleer ze met je contract.`;
+    return;
+  }
+  if (l.gas !== null && !leesGetal(veld('gasVastrecht').value)) { veld('gasVastrecht').value = l.gas; ingevuld.push('gas'); }
+  if (l.stroom !== null && !leesGetal(veld('stroomVastrecht').value)) { veld('stroomVastrecht').value = l.stroom; ingevuld.push('stroom'); }
+  $('contract-hint').textContent = `Bekende vaste leveringskosten van ${l.naam} (jaarcontract, peildatum ${datumKort(l.peildatum)}): stroom € ${nl2(l.stroom)}, gas € ${nl2(l.gas)} per maand incl. btw.`
+    + (ingevuld.length ? ' Ingevuld als voorstel: controleer ze met je contract.' : ' Controleer ze met je contract.');
+}
+
+async function bewaarContract(e) {
+  e.preventDefault();
+  const f = $('contract-form');
+  const ruw = {
+    id: kostenStaat.bewerk === 'nieuw' ? `c${Date.now().toString(36)}` : kostenStaat.bewerk,
+    leverancier: $('in-leverancier').value, soort: kostenStaat.soort,
+    van: $('in-contract-van').value, tot: $('in-contract-tot').value, inclEb: $('in-incl-eb').checked,
+    exclBtw: kostenStaat.exclBtw, vastPer: $('kies-vastper').value,
+  };
+  for (const i of f.querySelectorAll('[data-contract]')) {
+    const v = leesGetal(i.value);
+    if (v !== null && !(Number.isFinite(v) && v >= 0 && v <= Number(i.max))) { melding('melding-kosten', `Ongeldig bedrag bij "${i.closest('label').textContent.trim()}".`, 'fout'); i.focus(); return; }
+    ruw[i.dataset.contract] = v ?? (i.dataset.leeg ? null : 0);
+  }
+  if (ruw.van && ruw.tot && ruw.tot < ruw.van) { melding('melding-kosten', 'De einddatum ligt vóór de begindatum.', 'fout'); return; }
+  const c = schoonContract(ruw);
+  if (!c) { melding('melding-kosten', 'Dit contract kon niet bewaard worden. Controleer de datums.', 'fout'); return; }
+  const andere = adresContracten().filter((x) => x.id !== c.id).map(({ gemigreerd, ...x }) => x);
+  const botsing = overlap([...andere, c]);
+  if (botsing) {
+    const [a, b] = botsing;
+    melding('melding-kosten', `De periodes van "${a.leverancier || 'contract'}" (${periodeTekst(a)}) en "${b.leverancier || 'contract'}" (${periodeTekst(b)}) overlappen. Pas een begin- of einddatum aan.`, 'fout');
+    return;
+  }
+  kostenStaat.bewerk = null; f.hidden = true;
+  await bewaarKosten({ ...adresKosten(), contracten: sorteerContracten([...andere, c]) }, 'Contract opgeslagen.');
+}
+
+async function verwijderContract(id) {
+  const c = adresContracten().find((x) => x.id === id);
+  if (!c || !window.confirm(`Contract "${c.leverancier || 'zonder naam'}" (${periodeTekst(c)}) verwijderen?`)) return;
+  const rest = adresContracten().filter((x) => x.id !== id).map(({ gemigreerd, ...x }) => x);
+  await bewaarKosten({ ...adresKosten(), contracten: rest }, 'Contract verwijderd.');
+}
+
+// --- netbeheer ---
+function kostenJaren() {
+  const datums = [...staat.data.gas.rijen, ...staat.data.stroom.rijen].map((r) => r.datum).filter(Boolean);
+  const nu = new Date().getFullYear();
+  if (!datums.length) return [nu];
+  const min = Number(datums.reduce((a, b) => (a < b ? a : b)).slice(0, 4));
+  const max = Number(datums.reduce((a, b) => (a > b ? a : b)).slice(0, 4));
+  const uit = []; for (let j = max; j >= min; j--) uit.push(j);
+  return uit;
+}
+
+function vulNetbeheer() {
+  const k = adresKosten();
+  const nb = k.netbeheer || { stroom: '', gas: '', eigen: {} };
+  const opties = [['', 'Kies…'], ...NETBEHEERDERS];
+  vulSelect($('kies-nb-stroom'), opties, nb.stroom);
+  vulSelect($('kies-nb-gas'), opties, nb.gas);
+  const tbody = $('tabel-netbeheer').querySelector('tbody'); tbody.replaceChildren();
+  for (const jaar of kostenJaren()) {
+    const tr = el('tr'); cel(tr, String(jaar));
+    for (const drager of ['stroom', 'gas']) {
+      const td = el('td');
+      const tabel = netbeheerPerMaand({ ...k, netbeheer: { ...nb, eigen: {} }, gasNetbeheer: 0, stroomNetbeheer: 0 }, kostenStaat.netbeheer, drager, jaar);
+      const i = document.createElement('input');
+      i.type = 'number'; i.step = '0.01'; i.min = '0'; i.max = '200'; i.dataset.jaar = String(jaar); i.dataset.drager = drager;
+      i.setAttribute('aria-label', `Netbeheer ${drager} ${jaar}, eigen bedrag per maand`);
+      const eigen = nb.eigen[String(jaar)]?.[drager];
+      if (eigen !== null && eigen !== undefined) i.value = eigen;
+      i.placeholder = tabel.bron === 'tabel' ? nl2(tabel.bedrag) : 'onbekend';
+      td.append(i);
+      td.append(el('span', tabel.bron === 'tabel' ? ' tabel' : (nb[drager] ? ' niet in tabel' : ''), 'muted klein'));
+      tr.append(td);
+    }
+    tbody.append(tr);
+  }
+}
+
+async function bewaarNetbeheer(wijziging) {
+  const k = adresKosten();
+  const nb = { ...(k.netbeheer || { stroom: '', gas: '', eigen: {} }), ...wijziging };
+  await bewaarKosten({ ...k, netbeheer: nb });
 }
 
 async function tekenKosten() {
   if ($('paneel-kosten').hidden || typeof d3 === 'undefined') return;
   if (!prijs.tarieven && !prijs.fout) { try { prijs.tarieven = await laadTarieven(); } catch (f) { prijs.fout = f.message; } }
-  if (!kostenStaat.stroomTarieven && !kostenStaat.fout) { try { kostenStaat.stroomTarieven = await laadStroomTarieven(); } catch (f) { kostenStaat.fout = f.message; } }
+  if (!kostenStaat.stroomTarieven && !kostenStaat.fout) {
+    try {
+      [kostenStaat.stroomTarieven, kostenStaat.netbeheer, kostenStaat.leveranciers] = await Promise.all([laadStroomTarieven(), laadNetbeheer(), laadLeveranciers()]);
+      $('lijst-leveranciers').replaceChildren(...kostenStaat.leveranciers.map((l) => { const o = document.createElement('option'); o.value = l.naam; return o; }));
+      kostenFormVan = null;
+    } catch (f) { kostenStaat.fout = f.message; }
+  }
   if ($('paneel-kosten').hidden) return;
   vulKostenForm();
   const gas = naarWeergave('gas', staat.data.gas.rijen);
@@ -919,8 +1123,9 @@ async function tekenKosten() {
   $('kies-kostendrager').hidden = !(heeft.gas && heeft.stroom);
 
   const k = adresKosten();
-  const alle = kostenPerMaand({ gas, stroom }, { gas: prijs.tarieven, stroom: kostenStaat.stroomTarieven },
-    { opslag: prijs.opslag, vastGas: prijs.vast === 'cbs' ? 'cbs' : prijs.eigen, kosten: k }, kostenStaat.drager);
+  const contracten = adresContracten();
+  const alle = kostenPerMaand({ gas, stroom }, { gas: prijs.tarieven, stroom: kostenStaat.stroomTarieven, netbeheer: kostenStaat.netbeheer },
+    { kosten: k, contracten, vastGas: prijs.vast === 'cbs' ? 'cbs' : prijs.eigen }, kostenStaat.drager);
   const jaren = [...new Set(alle.map((r) => Number(r.maand.slice(0, 4))))];
   if (kostenStaat.jaar === null || (kostenStaat.jaar !== '' && !jaren.includes(kostenStaat.jaar))) kostenStaat.jaar = jaren[jaren.length - 1] ?? '';
   vulSelect($('kies-kostenjaar'), [...jaren.map((j) => [j, String(j)]), ['', 'Alle jaren']], kostenStaat.jaar);
@@ -931,7 +1136,7 @@ async function tekenKosten() {
   kostenStaven($('grafiek-kosten'), rijen, gebruikt);
   const legenda = $('legenda-kosten');
   legenda.replaceChildren(...gebruikt.map((o) => {
-    const sp = el('span'); sp.append(el('i', null, `sw sw-k${ONDERDELEN.indexOf(o) + 1}`), document.createTextNode(o.label)); return sp;
+    const sp = el('span'); sp.append(el('i', null, `sw sw-k${o.nr}`), document.createTextNode(o.label)); return sp;
   }));
   const lv = el('span'); lv.append(el('i', null, 'sw sw-vast'), document.createTextNode('Totaal bij vast tarief')); legenda.append(lv);
 
@@ -940,7 +1145,7 @@ async function tekenKosten() {
   const totaal = som('totaal'); const vast = som('vastTotaal'); const verschil = vast - totaal;
   const periode = kostenStaat.jaar === '' ? 'alle jaren' : String(kostenStaat.jaar);
   const tegels = $('kosten-tegels'); tegels.replaceChildren();
-  const vt = tegel(verschil >= 0 ? 'Voordeel dynamisch' : 'Nadeel dynamisch', fmt.euro(Math.abs(verschil)), '', null, null, 'ten opzichte van vast tarief');
+  const vt = tegel(verschil >= 0 ? 'Goedkoper dan vast tarief' : 'Duurder dan vast tarief', fmt.euro(Math.abs(verschil)), '', null, null, 'met je eigen contracten');
   vt.querySelector('.big').classList.add(verschil >= 0 ? 'goed' : 'slecht');
   tegels.append(
     tegel(`Totale kosten ${periode}`, fmt.euro(totaal), '', null, null, `${rijen.length} ${rijen.length === 1 ? 'maand' : 'maanden'}, incl. btw`),
@@ -956,7 +1161,7 @@ async function tekenKosten() {
   for (const r of [...rijen].reverse()) {
     const tr = el('tr', null, r.volledig ? '' : 'onvolledig');
     cel(tr, `${periodeLabel(r.maand, 'maand')}${r.volledig ? '' : ` (${r.dagen} d)`}`);
-    for (const v of ['verbruik', 'opslag', 'eb', 'vast', 'vermindering', 'btw']) cel(tr, fmt.euro(r[v]));
+    for (const v of ['verbruik', 'opslag', 'eb', 'vastrecht', 'netbeheer', 'vermindering', 'btw']) cel(tr, fmt.euro(r[v]));
     cel(tr, fmt.euro(r.totaal), 'totaal');
     cel(tr, fmt.euro(r.vastTotaal));
     cel(tr, `${r.verschil >= 0 ? '+' : '−'}${fmt.euro(Math.abs(r.verschil))}`, r.verschil >= 0 ? 'goed' : 'slecht');
@@ -966,15 +1171,16 @@ async function tekenKosten() {
   // noten
   const noten = [];
   const zonder = rijen.reduce((a, r) => a + r.gasZonderKosten, 0);
-  if (zonder > 0) noten.push(`${fmt.m3Heel(zonder)} m³ gas heeft geen marktprijs (bijvoorbeeld uit meterstanden); daarvoor tellen alleen energiebelasting en vaste kosten mee.`);
-  if (kostenStaat.drager !== 'gas' && heeft.stroom) noten.push(`Stroom: ${fmtM3Prijs(k.stroomTarief).replace('/m³', '')} per kWh als leveringstarief; teruglevering wordt per dag verrekend (saldering).`);
-  const leeg = [];
-  if (kostenStaat.drager !== 'stroom' && heeft.gas && !k.gasVastrecht && !k.gasNetbeheer) leeg.push('gas');
-  if (kostenStaat.drager !== 'gas' && heeft.stroom && !k.stroomVastrecht && !k.stroomNetbeheer) leeg.push('stroom');
-  if (leeg.length) noten.push(`Vaste kosten voor ${leeg.join(' en ')} staan nog op € 0: vul ze in onder "Tarieven en vaste kosten".`);
+  if (zonder > 0) noten.push(`${fmt.m3Heel(zonder)} m³ gas heeft geen marktprijs (bijvoorbeeld uit meterstanden); bij een dynamisch contract tellen daarvoor alleen energiebelasting en vaste kosten mee.`);
+  const zonderContract = rijen.filter((r) => r.dagenZonderContract > 0).map((r) => periodeLabel(r.maand, 'maand'));
+  if (zonderContract.length) noten.push(`Geen contract voor een deel van ${zonderContract.slice(0, 3).join(', ')}${zonderContract.length > 3 ? ` en ${zonderContract.length - 3} andere maanden` : ''}: daar tellen geen leveringskosten mee.`);
+  const onbekend = [...new Set(rijen.flatMap((r) => r.netbeheerOnbekend))];
+  if (onbekend.length) noten.push(`Netbeheerkosten onbekend voor ${onbekend.join(', ')}: kies je netbeheerder of vul een bedrag in onder "Contracten en vaste kosten".`);
+  if (kostenStaat.drager !== 'gas' && heeft.stroom) noten.push('Stroom: teruglevering wordt per dag verrekend (saldering).');
+  if (contracten.some((c) => c.gemigreerd)) noten.push('Je eerdere tarieven staan nu als één contract zonder periode; vul leverancier en periode aan.');
   noten.push('De btw is 21%, behalve juli t/m december 2022 (9%).');
   $('kosten-noot').textContent = noten.join(' ');
-  if (leeg.length) $('kosten-instellingen').open = true;
+  if (onbekend.length || !contracten.length) $('kosten-instellingen').open = true;
 }
 
 function koppelKosten() {
@@ -985,6 +1191,32 @@ function koppelKosten() {
   $('kies-kostenjaar').addEventListener('change', (e) => { kostenStaat.jaar = e.target.value === '' ? '' : Number(e.target.value); tekenKosten(); });
   $('kosten-form').addEventListener('change', bewaarKostenForm);
   $('kosten-form').addEventListener('submit', (e) => e.preventDefault());
+  // fix-15: contracten
+  $('knop-contract-nieuw').addEventListener('click', () => openContractForm(null));
+  $('knop-contract-annuleer').addEventListener('click', sluitContractForm);
+  $('contract-form').addEventListener('submit', bewaarContract);
+  $('kies-contractsoort').addEventListener('click', (e) => { const b = e.target.closest('button[data-waarde]'); if (b) zetSoort(b.dataset.waarde); });
+  $('kies-contractbtw').addEventListener('click', (e) => { const b = e.target.closest('button[data-waarde]'); if (b) zetBtw(b.dataset.waarde === 'excl'); });
+  $('kies-vastper').addEventListener('change', (e) => zetVastPer(e.target.value));
+  $('in-leverancier').addEventListener('change', stelLeverancierVoor);
+  $('contractlijst').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-contract]'); if (!b) return;
+    if (b.dataset.doe === 'verwijder') verwijderContract(b.dataset.contract);
+    else openContractForm(adresContracten().find((c) => c.id === b.dataset.contract));
+  });
+  // fix-15: netbeheer
+  $('netbeheer-form').addEventListener('submit', (e) => e.preventDefault());
+  for (const d of ['stroom', 'gas']) {
+    $(`kies-nb-${d}`).addEventListener('change', async (e) => { await bewaarNetbeheer({ [d]: e.target.value }); vulNetbeheer(); });
+  }
+  $('tabel-netbeheer').addEventListener('change', async (e) => {
+    const i = e.target.closest('input[data-jaar]'); if (!i) return;
+    const v = leesGetal(i.value);
+    if (v !== null && !(Number.isFinite(v) && v >= 0 && v <= 200)) { melding('melding-kosten', 'Vul een bedrag tussen 0 en 200 in, of laat het leeg.', 'fout'); return; }
+    const nb = adresKosten().netbeheer || { eigen: {} };
+    const eigen = { ...nb.eigen, [i.dataset.jaar]: { ...(nb.eigen[i.dataset.jaar] || { stroom: null, gas: null }), [i.dataset.drager]: v } };
+    await bewaarNetbeheer({ eigen });
+  });
 }
 
 // ---------- gebeurtenissen ----------

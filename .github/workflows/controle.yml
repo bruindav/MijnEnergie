@@ -1,3 +1,4 @@
+# fix-15: tijdelijke controle van het EAN-codeboek weer verwijderd (geeft geen CORS-toestemming, dus niet vanuit de browser te gebruiken).
 # fix-13: tijdelijke diagnose van Open-Meteo weer verwijderd (einddatum na vandaag geeft een fout).
 # fix-12: controleert ook of de geocoder van Open-Meteo een postcode vindt (ter info).
 # fix-9: controleert ook of de gasprijsbron bereikbaar is (alleen ter info, faalt nooit).

@@ -1,4 +1,4 @@
-<!-- fix-1, bijgewerkt in fix-5, fix-6, fix-9, fix-12, fix-13 en fix-14 -->
+<!-- fix-1, bijgewerkt in fix-5, fix-6, fix-9, fix-12, fix-13, fix-14 en fix-15 -->
 # Rekenregels
 
 Overgenomen uit het eerdere gasdashboard. De app en de scripts volgen deze regels.
@@ -38,9 +38,12 @@ Per dag berekend en per maand opgeteld. Alle onderdelen excl. btw; de btw is een
 - **Opslag gas:** m³ × opslag (instelling bij Gasprijs) ÷ (1 + btw).
 - **Verbruik stroom:** netto kWh (verbruik − teruglevering, saldering per dag benaderd) × leveringstarief van het adres ÷ (1 + btw).
 - **Energiebelasting:** gas uit `energiebelasting_gas.csv`, stroom uit `energiebelasting_stroom.csv` (per kWh, netto).
-- **Vaste kosten:** vastrecht + netbeheer per maand (instelling per adres), naar rato van de dagen met data.
+- **Contracten (fix-15):** per adres een lijst contractperiodes (leverancier, vast of dynamisch, van, tot en met). Elke dag rekent met het contract van die dag. Dynamisch: gas = marktprijs uit de export + opslag per m³; stroom = opgegeven gemiddelde prijs per kWh. Vast: leveringstarief per m³ en per kWh. Bedragen worden ingevoerd zoals op het contract: excl. of incl. btw, vaste kosten per dag, maand of jaar (omgerekend naar dagen in die maand of dat jaar). Staat "incl. energiebelasting" aan ("incl. btw en overheidsheffingen"), dan wordt de energiebelasting van het beginjaar van het contract van de prijs per m³/kWh afgehaald. Periodes mogen niet overlappen; dagen zonder contract krijgen geen leveringskosten.
+- **Vaste leveringskosten:** per contract, per maand (incl. btw), naar rato van de dagen met data. Bij bekende leveranciers (`leveranciers.csv`, peildatum in de tabel) wordt een voorstel ingevuld.
+- **Netbeheer (fix-15):** per adres een netbeheerder voor stroom en gas, zelf te kiezen (op te zoeken met de postcode op eancodeboek.nl; die dienst staat geen opvragen vanuit een andere website toe). Staan netbeheerkosten in het contract, dan gelden die. Anders: bedrag per maand = jaarbedrag uit `netbeheer.csv` ÷ 12, waarbij een eigen bedrag per jaar voorgaat. Ontbreekt beide, dan het oude bedrag uit fix-14, anders € 0 met een melding.
+- **Overgang van fix-14:** zonder contracten worden de oude instellingen één dynamisch contract zonder periode.
 - **Vermindering energiebelasting:** per elektriciteitsaansluiting per jaar (tabel), naar rato per dag, alleen bij stroomdata en als het vinkje aan staat. 2022 staat niet in de tabel.
-- **Bij vast tarief:** dezelfde opbouw, maar levering gas = m³ × vast tarief (CBS-gemiddelde of eigen tarief, zie Gasprijs) en levering stroom = kWh × vast stroomtarief van het adres; geen opslag.
+- **Bij vast tarief:** dezelfde opbouw (zelfde vaste leveringskosten en netbeheer), maar levering gas = m³ × vast tarief (CBS-gemiddelde of eigen tarief, zie Gasprijs) en levering stroom = kWh × vast vergelijkingstarief van het adres; geen opslag.
 - Tarieven en vaste kosten zijn per adres opgeslagen (in de adreslijst, lokaal of in Firestore).
 
 ## Bekende beperkingen
