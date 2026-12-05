@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <!-- fix-1: eerste versie van de MijnEnergie-webapp (tabblad Verbruik + Gegevens). -->
+<!-- fix-4: versienummer in de voettekst; bij publicatie krijgen CSS/JS een ?v=-stempel tegen oude caches. -->
 <!-- fix-3: exports van de leverancier inlezen (xlsx/csv, meerdere bestanden); Open-Meteo voor temperaturen. -->
 <!-- fix-2: lokale database, inloggen met Google + Firebase; CSP staat alleen de Google/Firebase-diensten toe. -->
 <html lang="nl">
@@ -154,7 +155,7 @@
     </div>
   </section>
 
-  <footer class="voet muted">MijnEnergie · fix-3 · Graaddagen = max(0, 18 − gem. temperatuur). Zie <code>docs/rekenregels.md</code>.</footer>
+  <footer class="voet muted">MijnEnergie · versie <span id="versie">__VERSIE__</span> · Graaddagen = max(0, 18 − gem. temperatuur). Zie <code>docs/rekenregels.md</code>.</footer>
 </div>
 </body>
 </html>

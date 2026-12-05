@@ -1,4 +1,4 @@
-<!-- fix-1, bijgewerkt in fix-2 en fix-3 -->
+<!-- fix-1, bijgewerkt in fix-2, fix-3 en fix-4 -->
 # Ontwerp MijnEnergie
 
 ## Doel
@@ -91,5 +91,6 @@ De repo is publiek. Daarom staat er **geen** eigen verbruiksdata, EAN-code of kl
 | fix-1 | basis-app, tabblad Verbruik (gas), import van een dag-CSV, backup, documentatie, opgeschoonde scripts |
 | fix-2 | online via GitHub Pages; lokale database (IndexedDB); inloggen + Firestore voor de eigenaar |
 | fix-3 | exports van de leverancier (xlsx/csv, meerdere tegelijk) direct in de app inlezen en samenvoegen; temperaturen via Open-Meteo |
-| fix-4 | tabblad Gasprijs: kale marktprijs, jouw prijs, vast tarief (CBS of eigen), voordeel; actuele prijs |
+| fix-4 | versiestempel bij publicatie, zodat browsers geen oude bestanden uit de cache gebruiken |
+| fix-5 | tabblad Gasprijs: kale marktprijs, jouw prijs, vast tarief (CBS of eigen), voordeel; actuele prijs |
 | later | stroom en P1, historie van dagprijzen, afweging hybride warmtepomp |

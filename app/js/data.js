@@ -1,3 +1,4 @@
+// fix-4: oude leesBestand (alleen .csv) verwijderd; inlezen loopt via import.js.
 // fix-3: splitsRegel en getal worden ook door import.js gebruikt.
 // fix-1: inlezen, controleren en lokaal bewaren van verbruiksdata per dag.
 // Opslaan gebeurt via opslag.js; dit bestand leest en controleert alleen.
@@ -6,7 +7,6 @@ export const KOLOMMEN_VERPLICHT = ['datum', 'm3'];
 export const KOLOMMEN_OPTIONEEL = [
   'm3_dag', 'm3_nacht', 'euro', 'temp_gem', 'temp_min', 'temp_max', 'geschat_uren',
 ];
-const MAX_BESTAND_BYTES = 10 * 1024 * 1024; // 10 MB is ruim genoeg voor tientallen jaren dagdata
 const MAX_RIJEN = 40000;
 const DATUM_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -125,12 +125,6 @@ export function verrijk(dagen) {
     week: isoWeek(d.datum),
     graaddagen: d.temp_gem === null ? null : Math.max(0, 18 - d.temp_gem),
   }));
-}
-
-export async function leesBestand(bestand) {
-  if (bestand.size > MAX_BESTAND_BYTES) throw new Error('Bestand is groter dan 10 MB.');
-  if (!/\.(csv|txt)$/i.test(bestand.name)) throw new Error('Kies een .csv-bestand.');
-  return leesCsv(await bestand.text());
 }
 
 /** Overzicht van de dekking: periode, ontbrekende dagen, (deels) geschatte dagen. */

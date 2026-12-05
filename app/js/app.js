@@ -1,4 +1,5 @@
 // fix-1: koppelt gegevens, berekeningen en grafieken aan de pagina.
+// fix-4: toont 'lokaal' als versie wanneer de app niet via de publicatie-workflow draait.
 // fix-3: exports van de leverancier (xlsx/csv, meerdere tegelijk) inlezen, samenvoegen en temperaturen aanvullen.
 // fix-2: lokale database (IndexedDB) voor iedereen; inloggen met Google + Firebase voor de eigenaar.
 // Veiligheid: gebruikersdata komt alleen via textContent / d3 .text() op de pagina, nooit via innerHTML.
@@ -443,6 +444,7 @@ function koppel() {
 }
 
 async function start() {
+  if ($('versie').textContent === '__VERSIE__') $('versie').textContent = 'lokaal';
   koppel();
   try {
     await laadUitOpslag();
