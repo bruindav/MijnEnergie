@@ -1,3 +1,4 @@
+/* fix-7: maandletters in de staven. */
 /* fix-6: gas-specifieke onderdelen verbergen bij stroom; grotere drager-keuze. */
 /* fix-5: label met keuzelijst op één regel. */
 /* fix-3: meldingen met meerdere regels, importopties. */
@@ -145,3 +146,6 @@ tr.onvolledig td, td.onvolledig { color: var(--tekst-2); font-style: italic; }
 .fld-inline { display: inline-flex; align-items: center; gap: 8px; font-size: 0.9rem; color: var(--tekst-2); }
 body[data-drager="stroom"] .alleen-gas { display: none !important; }
 .seg.groot button { padding: 9px 18px; font-size: 1rem; }
+.maandletter { pointer-events: none; font-weight: 600; }
+.maandletter.in { fill: var(--op-accent); }
+.maandletter.boven { fill: var(--tekst-2); }

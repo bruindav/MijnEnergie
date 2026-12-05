@@ -1,3 +1,4 @@
+// fix-7: maandletter (j f m a m j j a s o n d) in elke staaf bij de weergave per maand.
 // fix-6: labels (eenheid, naam) volgen de gekozen energiedrager via zetDrager().
 // fix-1: grafieken voor het tabblad Verbruik (d3, lokaal meegeleverd in app/vendor).
 // Ontwerpregels: één y-as per grafiek (verbruik en temperatuur in twee gestapelde panelen
@@ -126,6 +127,20 @@ export function periodeGrafiek(container, rijen, soort) {
       const h = y0 - y1; const rr = Math.min(r, h);
       return `M${x0},${y0}V${y1 + rr}Q${x0},${y1} ${x0 + rr},${y1}H${x0 + balkBreedte - rr}Q${x0 + balkBreedte},${y1} ${x0 + balkBreedte},${y1 + rr}V${y0}Z`;
     });
+
+  // Maandletter in elke staaf, zodat je de maanden ook zonder as-labels herkent.
+  if (soort === 'maand' && balkBreedte >= 9) {
+    const letter = (k) => MAANDEN_KORT[Number(k.slice(5, 7)) - 1][0];
+    const grootte = Math.max(9, Math.min(13, balkBreedte * 0.7));
+    svg.append('g').attr('class', 'maandletters').attr('aria-hidden', 'true')
+      .selectAll('text').data(rijen).join('text')
+      .attr('class', (d) => (yM3(0) - yM3(d.m3 ?? 0) >= grootte + 6 ? 'maandletter in' : 'maandletter boven'))
+      .attr('x', (d) => x(d.sleutel) + balkBreedte / 2)
+      .attr('y', (d) => (yM3(0) - yM3(d.m3 ?? 0) >= grootte + 6 ? yM3(0) - 4 : yM3(d.m3 ?? 0) - 3))
+      .attr('text-anchor', 'middle')
+      .style('font-size', `${grootte}px`)
+      .text((d) => letter(d.sleutel));
+  }
 
   // paneel 2: temperatuur
   let yT;
