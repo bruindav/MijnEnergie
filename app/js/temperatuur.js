@@ -1,3 +1,5 @@
+// fix-13: alleen dagen t/m vandaag opvragen (anders weigert Open-Meteo het hele verzoek) en per jaar opvragen,
+//         zodat één mislukt verzoek niet alle temperaturen kost.
 // fix-12: locatie per adres (plaats of postcode via de geocoder van Open-Meteo); temperaturen opnieuw ophalen.
 // fix-3: ontbrekende dagtemperaturen aanvullen via Open-Meteo (gratis, zonder sleutel, CORS).
 // Open-Meteo levert historische weerdata (ERA5-heranalyse) voor een coördinaat; standaard
@@ -6,7 +8,7 @@
 
 export const LOCATIE = { naam: 'De Bilt', lat: 52.10, lon: 5.18 };
 const API = 'https://archive-api.open-meteo.com/v1/archive';
-const MAX_DAGEN_PER_VERZOEK = 3700;
+const MAX_DAGEN_PER_VERZOEK = 366; // fix-13: per jaar
 
 function bereiken(datums) {
   const uit = [];
@@ -28,7 +30,8 @@ function bereiken(datums) {
  * Geeft {dagen, aangevuld, ontbreekt} terug; gooit niet bij netwerkfouten maar meldt ze.
  */
 export async function vulTemperaturenAan(dagen, locatie = LOCATIE) {
-  const zonder = dagen.filter((d) => d.temp_gem === null || d.temp_gem === undefined).map((d) => d.datum);
+  const vandaag = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Amsterdam' });
+  const zonder = dagen.filter((d) => (d.temp_gem === null || d.temp_gem === undefined) && d.datum <= vandaag).map((d) => d.datum);
   if (!zonder.length) return { dagen, aangevuld: 0, ontbreekt: 0, fout: null };
   const gevonden = new Map();
   let fout = null;
@@ -42,7 +45,11 @@ export async function vulTemperaturenAan(dagen, locatie = LOCATIE) {
     }).toString();
     try {
       const antwoord = await fetch(url, { referrerPolicy: 'no-referrer', credentials: 'omit' });
-      if (!antwoord.ok) throw new Error(`Open-Meteo gaf status ${antwoord.status}`);
+      if (!antwoord.ok) {
+        let reden = '';
+        try { reden = String((await antwoord.json()).reason || '').slice(0, 120); } catch { /* geen JSON */ }
+        throw new Error(`Open-Meteo gaf status ${antwoord.status}${reden ? `: ${reden}` : ''}`);
+      }
       const json = await antwoord.json();
       const tijd = json?.daily?.time || [];
       const gem = json.daily.temperature_2m_mean || [];

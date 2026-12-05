@@ -72,3 +72,21 @@ export function naarWeergave(drager, rijen) {
     };
   }));
 }
+
+// fix-13: dagen in de toekomst (sommige exports lopen door tot het eind van het jaar) en lege dagen
+// vóór het eerste verbruik tellen niet mee. Anders lijkt een jaar volledig en mislukt het ophalen van temperaturen.
+const gebruik = (drager, r) => (drager === 'gas'
+  ? (r.m3 || 0) + (r.euro || 0)
+  : (r.kwh_normaal || 0) + (r.kwh_dal || 0) + (r.terug_normaal || 0) + (r.terug_dal || 0));
+
+export function vandaagNL() {
+  return new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Amsterdam' });
+}
+
+/** Haalt toekomstige dagen en lege dagen vóór het eerste verbruik weg. Geeft {rijen, toekomst, leegVooraf}. */
+export function snoei(drager, rijen, vandaag = vandaagNL()) {
+  const tot = rijen.filter((r) => r.datum <= vandaag);
+  const eerste = tot.findIndex((r) => gebruik(drager, r) > 0);
+  const uit = eerste < 0 ? [] : tot.slice(eerste);
+  return { rijen: uit, toekomst: rijen.length - tot.length, leegVooraf: tot.length - uit.length };
+}

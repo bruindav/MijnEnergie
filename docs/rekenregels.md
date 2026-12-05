@@ -1,4 +1,4 @@
-<!-- fix-1, bijgewerkt in fix-5, fix-6, fix-9 en fix-12 -->
+<!-- fix-1, bijgewerkt in fix-5, fix-6, fix-9, fix-12 en fix-13 -->
 # Rekenregels
 
 Overgenomen uit het eerdere gasdashboard. De app en de scripts volgen deze regels.
@@ -7,6 +7,7 @@ Overgenomen uit het eerdere gasdashboard. De app en de scripts volgen deze regel
 - **Dag/nacht:** dag = 07:00–23:00, nacht = 23:00–07:00 (uur van het tijdstip waarop het uur begint).
 - **Graaddagen:** max(0, 18 − daggemiddelde temperatuur). Alleen bij gas. Temperatuur per adres (fix-12): Open-Meteo voor de ingestelde plaats; zonder plaats De Bilt. Een plaats of postcode wordt via de geocoder van Open-Meteo omgezet naar coördinaten (afgerond op ongeveer 1 km). Bron temperatuur: KNMI, station 260 (De Bilt), TG/TN/TX in tienden °C.
 - **m³ per graaddag:** verbruik ÷ graaddagen. Dit is het verbruik gecorrigeerd voor het weer. De app laat het weg als een periode minder dan 5 graaddagen heeft.
+- **Weggelaten dagen (fix-13):** dagen na vandaag en lege dagen (geen verbruik en geen kosten) vóór het eerste verbruik tellen niet mee. Sommige exports lopen door tot het eind van het jaar; die dagen zouden een jaar anders "volledig" maken.
 - **Volledig jaar:** 1 januari en 31 december zijn aanwezig en er ontbreken hooguit 10 dagen.
 - **Kerncijfers:** standaard het laatste volledige jaar; elk jaar is te kiezen. Een onvolledig jaar wordt vergeleken met dezelfde datums een jaar eerder, en alleen als dat jaar minstens 90% van die dagen heeft.
 - **Maandvergelijking:** maanden met minder dan 25 meetdagen tellen niet mee in de grafiek "zelfde maand, verschillende jaren".
