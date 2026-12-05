@@ -1,3 +1,4 @@
+/* fix-15: stijlen voor contracten en netbeheer (onderaan). */
 /* fix-7: maandletters in de staven. */
 /* fix-6: gas-specifieke onderdelen verbergen bij stroom; grotere drager-keuze. */
 /* fix-5: label met keuzelijst op één regel. */
@@ -216,3 +217,23 @@ h1 .logo { width: 1.15em; height: 1.15em; vertical-align: -0.18em; margin-right:
 .kosten-velden input[type="number"] { font: inherit; padding: 6px 8px; border: 1px solid var(--rand); border-radius: 8px; background: var(--panel); color: var(--tekst); width: 100%; }
 .kosten-velden .vinkje { display: flex; gap: 8px; align-items: center; color: var(--tekst); }
 td.totaal, th.totaal { font-weight: 600; }
+
+/* fix-15: contracten en netbeheer in het tabblad Kosten */
+.sw-k7 { background: var(--serie-7); }
+h3.sub { font-size: 0.95rem; margin: 18px 0 4px; }
+.contract-form { max-width: 640px; }
+.contract-form .kosten-velden { margin-top: 0; }
+.contract-form input[type="text"], .contract-form input[type="date"],
+#netbeheer-form input, #netbeheer-form select { font: inherit; padding: 6px 8px; border: 1px solid var(--rand); border-radius: 8px; background: var(--panel); color: var(--tekst); width: 100%; }
+.contract-form .vinkje { display: flex; gap: 8px; align-items: center; color: var(--tekst); font-size: 0.9rem; }
+.contract-form [hidden], #contract-form[hidden] { display: none; }
+.kosten-velden .rij { display: flex; gap: 6px; }
+.kosten-velden .rij .knop { padding: 6px 10px; }
+#tabel-netbeheer input { font: inherit; width: 7.5em; padding: 4px 6px; border: 1px solid var(--rand); border-radius: 6px; background: var(--panel); color: var(--tekst); }
+#tabel-netbeheer { max-width: 520px; }
+.adres-form label.vinkje { display: flex; }
+.adres-form .vinkje input { width: auto; }
+@media (max-width: 520px) {
+  #tabel-netbeheer input { width: 5.2em; }
+  #tabel-netbeheer td .klein { display: none; }
+}
