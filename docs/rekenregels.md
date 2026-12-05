@@ -1,4 +1,4 @@
-<!-- fix-1 -->
+<!-- fix-1, bijgewerkt in fix-5 -->
 # Rekenregels
 
 Overgenomen uit het eerdere gasdashboard. De app en de scripts volgen deze regels.
@@ -7,7 +7,8 @@ Overgenomen uit het eerdere gasdashboard. De app en de scripts volgen deze regel
 - **Dag/nacht:** dag = 07:00–23:00, nacht = 23:00–07:00 (uur van het tijdstip waarop het uur begint).
 - **Graaddagen:** max(0, 18 − daggemiddelde temperatuur). Bron temperatuur: KNMI, station 260 (De Bilt), TG/TN/TX in tienden °C.
 - **m³ per graaddag:** verbruik ÷ graaddagen. Dit is het verbruik gecorrigeerd voor het weer. De app laat het weg als een periode minder dan 5 graaddagen heeft.
-- **Volledig jaar:** 1 januari en 31 december zijn aanwezig en er ontbreken hooguit 10 dagen. De kerncijfers gebruiken het laatste volledige jaar.
+- **Volledig jaar:** 1 januari en 31 december zijn aanwezig en er ontbreken hooguit 10 dagen.
+- **Kerncijfers:** standaard het laatste volledige jaar; elk jaar is te kiezen. Een onvolledig jaar wordt vergeleken met dezelfde datums een jaar eerder, en alleen als dat jaar minstens 90% van die dagen heeft.
 - **Maandvergelijking:** maanden met minder dan 25 meetdagen tellen niet mee in de grafiek "zelfde maand, verschillende jaren".
 
 ## Kosten en prijzen (fix-2)
