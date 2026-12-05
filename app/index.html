@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <!-- fix-1: eerste versie van de MijnEnergie-webapp (tabblad Verbruik + Gegevens). -->
+<!-- fix-8: app-icoon (favicon, beginscherm) en webmanifest. -->
 <!-- fix-6: keuze gas/stroom in het tabblad Verbruik; teksten met data-label volgen de gekozen drager. -->
 <!-- fix-5: jaarkeuze bij de kerncijfers. -->
 <!-- fix-4: versienummer in de voettekst; bij publicatie krijgen CSS/JS een ?v=-stempel tegen oude caches. -->
@@ -13,6 +14,12 @@
         content="default-src 'self'; script-src 'self' https://apis.google.com; style-src 'self'; img-src 'self' data:; connect-src 'self' https://archive-api.open-meteo.com https://firestore.googleapis.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com; frame-src https://*.firebaseapp.com https://accounts.google.com; object-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <title>MijnEnergie</title>
+  <link rel="icon" href="icons/icoon.svg" type="image/svg+xml">
+  <link rel="icon" href="icons/icoon-192.png" type="image/png" sizes="192x192">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta name="theme-color" content="#1b64be">
+  <meta name="apple-mobile-web-app-title" content="MijnEnergie">
   <link rel="stylesheet" href="css/style.css">
   <script src="vendor/d3.v7.9.0.min.js" defer></script>
   <script type="module" src="js/app.js"></script>
@@ -20,7 +27,7 @@
 <body>
 <div class="app">
   <header class="kop">
-    <h1>MijnEnergie</h1>
+    <h1><img class="logo" src="icons/icoon.svg" alt="" width="32" height="32">MijnEnergie</h1>
     <p class="lead" id="samenvatting">Houd je energieverbruik bij en vergelijk het met andere periodes en het weer.</p>
     <p class="muted" id="dekking"></p>
   </header>

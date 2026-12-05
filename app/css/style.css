@@ -149,3 +149,6 @@ body[data-drager="stroom"] .alleen-gas { display: none !important; }
 .maandletter { pointer-events: none; font-weight: 600; }
 .maandletter.in { fill: var(--op-accent); }
 .maandletter.boven { fill: var(--tekst-2); }
+
+/* fix-8: app-icoon naast de titel */
+h1 .logo { width: 1.15em; height: 1.15em; vertical-align: -0.18em; margin-right: 0.4em; border-radius: 22%; }
