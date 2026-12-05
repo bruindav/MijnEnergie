@@ -1,4 +1,5 @@
 // fix-1: opslaglaag. De rest van de app praat alleen met deze interface.
+// fix-6: meerdere datasets (gas_dagen, stroom_dagen) in opslag en backup.
 // fix-2: lokale opslag in IndexedDB (in plaats van localStorage) en cloudopslag in de eigen
 //        Firebase van de eigenaar (zie firebase.js en docs/ontwerp.md, "Opslag").
 //
@@ -10,7 +11,9 @@
 // Backup: exporteerBackup()/leesBackup() werken op elk opslagtype; het bestand is
 // gewone JSON die de gebruiker zelf bewaart. Zo zet je ook data over van lokaal naar Firebase.
 
-import { controleerRijen } from './data.js';
+import { controleer, DRAGERS } from './drager.js';
+
+export const DATASETS = Object.values(DRAGERS).map((d) => d.dataset);
 
 const DB_NAAM = 'mijnenergie';
 const DB_VERSIE = 1;
@@ -82,8 +85,12 @@ export class LokaleOpslag {
 
   async laad() {
     const db = await this.verbind();
-    const gas = await transactie(db, 'readonly', (s) => verzoekAlsBelofte(s.get('gas_dagen')));
-    return gas ? { gas_dagen: gas } : null;
+    const uit = {};
+    for (const naam of DATASETS) {
+      const data = await transactie(db, 'readonly', (s) => verzoekAlsBelofte(s.get(naam)));
+      if (data) uit[naam] = data;
+    }
+    return Object.keys(uit).length ? uit : null;
   }
 
   async bewaar(dataset, data) {
@@ -109,7 +116,10 @@ export async function exporteerBackup(opslag) {
   return new Blob([JSON.stringify(backup)], { type: 'application/json' });
 }
 
-/** Leest en controleert een backupbestand. Geeft de datasets terug; schrijft nog niets weg. */
+/**
+ * Leest en controleert een backupbestand. Geeft {gemaakt, datasets: {naam: {bron, rijen}}, aantallen}
+ * terug; schrijft nog niets weg.
+ */
 export async function leesBackup(bestand) {
   if (bestand.size > MAX_BACKUP_BYTES) throw new Error('Backupbestand is groter dan 20 MB.');
   let backup;
@@ -120,12 +130,16 @@ export async function leesBackup(bestand) {
   }
   if (!backup || backup.formaat !== BACKUP_FORMAAT) throw new Error('Dit is geen MijnEnergie-backup.');
   if (backup.versie > BACKUP_VERSIE) throw new Error('Deze backup komt uit een nieuwere versie van de app.');
-  const gas = backup.datasets && backup.datasets.gas_dagen;
-  if (!gas) throw new Error('De backup bevat geen gasgegevens.');
-  // Opnieuw door dezelfde controle als een CSV-import: een backup is ook invoer van buiten.
-  const { dagen } = controleerRijen(gas.rijen);
-  return {
-    gemaakt: typeof backup.gemaakt === 'string' ? backup.gemaakt.slice(0, 30) : null,
-    gas_dagen: { bron: String(gas.bron || 'backup').slice(0, 200), rijen: gas.rijen, aantal: dagen.length },
-  };
+  const datasets = {};
+  const aantallen = {};
+  for (const drager of Object.values(DRAGERS)) {
+    const ds = backup.datasets && backup.datasets[drager.dataset];
+    if (!ds) continue;
+    // Opnieuw door dezelfde controle als een import: een backup is ook invoer van buiten.
+    const rijen = controleer(drager.naam, ds.rijen);
+    datasets[drager.dataset] = { bron: String(ds.bron || 'backup').slice(0, 200), rijen };
+    aantallen[drager.naam] = rijen.length;
+  }
+  if (!Object.keys(datasets).length) throw new Error('De backup bevat geen gegevens.');
+  return { gemaakt: typeof backup.gemaakt === 'string' ? backup.gemaakt.slice(0, 30) : null, datasets, aantallen };
 }

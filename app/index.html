@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <!-- fix-1: eerste versie van de MijnEnergie-webapp (tabblad Verbruik + Gegevens). -->
+<!-- fix-6: keuze gas/stroom in het tabblad Verbruik; teksten met data-label volgen de gekozen drager. -->
 <!-- fix-5: jaarkeuze bij de kerncijfers. -->
 <!-- fix-4: versienummer in de voettekst; bij publicatie krijgen CSS/JS een ?v=-stempel tegen oude caches. -->
 <!-- fix-3: exports van de leverancier inlezen (xlsx/csv, meerdere bestanden); Open-Meteo voor temperaturen. -->
@@ -42,6 +43,12 @@
     </div>
 
     <div id="met-data" hidden>
+      <div class="bar" id="drager-balk" hidden>
+        <div class="seg groot" role="group" aria-label="Energiedrager" id="kies-drager">
+          <button type="button" data-waarde="gas" class="aan" aria-pressed="true">Gas</button>
+          <button type="button" data-waarde="stroom">Stroom</button>
+        </div>
+      </div>
       <details class="fold" open>
         <summary><h2>Kerncijfers <span id="kern-jaar"></span></h2></summary>
         <div class="bar"><label class="fld-inline">Jaar <select id="kies-kernjaar" aria-label="Jaar voor de kerncijfers"></select></label></div>
@@ -62,7 +69,7 @@
         </div>
         <div class="chart" id="grafiek-periode"></div>
         <div class="legend">
-          <span><i class="sw sw-gas"></i>Gasverbruik (m³)</span>
+          <span><i class="sw sw-gas"></i><span data-label="verbruik-eenheid">Gasverbruik (m³)</span></span>
           <span><i class="sw sw-temp"></i>Gem. temperatuur</span>
           <span><i class="sw sw-band"></i>Nacht (min) tot dag (max)</span>
         </div>
@@ -70,13 +77,13 @@
 
       <details class="card fold" open>
         <summary><h2>Zelfde maand, verschillende jaren</h2></summary>
-        <p class="muted">Elke lijn is een jaar. Kies <b>m³ per graaddag</b> om het weer weg te rekenen: dan zie je of je echt zuiniger stookte.</p>
+        <p class="muted">Elke lijn is een jaar.<span class="alleen-gas"> Kies <b>m³ per graaddag</b> om het weer weg te rekenen: dan zie je of je echt zuiniger stookte.</span></p>
         <div class="bar">
           <div class="seg" role="group" aria-label="Maatstaf" id="kies-metriek">
-            <button type="button" data-waarde="m3" class="aan" aria-pressed="true">m³</button>
-            <button type="button" data-waarde="m3_per_graaddag">m³ per graaddag</button>
+            <button type="button" data-waarde="m3" class="aan" aria-pressed="true" data-label="eenheid">m³</button>
+            <button type="button" data-waarde="m3_per_graaddag" class="alleen-gas">m³ per graaddag</button>
             <button type="button" data-waarde="temp_gem">Gem. temp.</button>
-            <button type="button" data-waarde="euro">€</button>
+            <button type="button" data-waarde="euro" class="alleen-gas">€</button>
           </div>
         </div>
         <div class="chart" id="grafiek-maanden"></div>
@@ -89,7 +96,7 @@
         <div class="bar"><select id="kies-maand" aria-label="Maand"></select></div>
         <div class="tw">
           <table id="tabel-maand">
-            <thead><tr><th>Jaar</th><th>Dagen</th><th>m³</th><th>vs vorig jaar</th><th>€</th><th>Gem. °C</th><th>Graaddagen</th><th>m³/graaddag</th><th>Nacht</th></tr></thead>
+            <thead><tr><th>Jaar</th><th>Dagen</th><th data-label="eenheid">m³</th><th>vs vorig jaar</th><th class="alleen-gas">€</th><th>Gem. °C</th><th>Graaddagen</th><th class="alleen-gas">m³/graaddag</th><th data-label="deel2">Nacht</th></tr></thead>
             <tbody></tbody>
           </table>
         </div>
@@ -100,15 +107,15 @@
         <p class="muted" id="jaren-uitleg"></p>
         <div class="tw">
           <table id="tabel-jaar">
-            <thead><tr><th>Jaar</th><th>Dagen</th><th>m³</th><th>€</th><th>Gem. °C</th><th>Nacht °C</th><th>Dag °C</th><th>Graaddagen</th><th>m³/graaddag</th><th>Nacht</th></tr></thead>
+            <thead><tr><th>Jaar</th><th>Dagen</th><th data-label="eenheid">m³</th><th class="alleen-gas">€</th><th>Gem. °C</th><th>Nacht °C</th><th>Dag °C</th><th>Graaddagen</th><th class="alleen-gas">m³/graaddag</th><th data-label="deel2">Nacht</th></tr></thead>
             <tbody></tbody>
           </table>
         </div>
       </details>
 
       <details class="card fold" open>
-        <summary><h2>Hoe kouder, hoe meer gas</h2></summary>
-        <p class="muted">Elke stip is een dag: gemiddelde buitentemperatuur tegen gasverbruik. Het gekozen jaar is gekleurd. Boven ongeveer 16 °C blijven alleen warm water en koken over.</p>
+        <summary><h2 id="titel-spreiding">Hoe kouder, hoe meer gas</h2></summary>
+        <p class="muted">Elke stip is een dag: gemiddelde buitentemperatuur tegen <span data-label="verbruik-klein">gasverbruik</span>. Het gekozen jaar is gekleurd.<span class="alleen-gas"> Boven ongeveer 16 °C blijven alleen warm water en koken over.</span></p>
         <div class="bar"><select id="kies-jaar-spreiding" aria-label="Jaar uitlichten"></select></div>
         <div class="chart" id="grafiek-spreiding"></div>
       </details>
@@ -127,7 +134,7 @@
   <section id="paneel-gegevens" role="tabpanel" aria-labelledby="tab-gegevens" hidden>
     <div class="card">
       <h2>Verbruik inladen</h2>
-      <p class="muted">Kies een of meer bestanden van je energieleverancier: <b>Excel (.xlsx)</b> of <b>CSV</b>, met uurwaarden of dagwaarden. De app herkent zelf het oude verbruiksoverzicht, de nieuwe exports en de dag-CSV van MijnEnergie. Nieuwe dagen worden toegevoegd aan wat er al staat; dubbele dagen worden bijgewerkt.</p>
+      <p class="muted">Kies een of meer bestanden van je energieleverancier of netbeheerder: <b>Excel (.xlsx)</b> of <b>CSV</b>, met uurwaarden, dagwaarden of <b>meterstanden</b> (gas en stroom). De app herkent zelf het oude verbruiksoverzicht, de nieuwe exports, meterstandenbestanden en de dag-CSV van MijnEnergie. Meterstanden van meerdere jaren kun je in één keer kiezen. Nieuwe dagen worden toegevoegd aan wat er al staat; dubbele dagen worden bijgewerkt.</p>
       <div class="bar">
         <label class="knop primair bestand">Bestanden kiezen<input type="file" id="in-csv" multiple accept=".xlsx,.csv,.txt,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"></label>
         <button type="button" class="knop" data-actie="voorbeeld">Voorbeelddata laden</button>

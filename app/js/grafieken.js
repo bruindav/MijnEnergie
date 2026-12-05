@@ -1,3 +1,4 @@
+// fix-6: labels (eenheid, naam) volgen de gekozen energiedrager via zetDrager().
 // fix-1: grafieken voor het tabblad Verbruik (d3, lokaal meegeleverd in app/vendor).
 // Ontwerpregels: één y-as per grafiek (verbruik en temperatuur in twee gestapelde panelen
 // met een gedeelde tijd-as), dunne markeringen, rustige assen, tooltip bij hover.
@@ -14,6 +15,10 @@ export const fmt = {
   eff: (v) => (v === null ? '—' : nl.format('.3f')(v)),
   pct: (v) => (v === null ? '—' : `${v > 0 ? '+' : ''}${nl.format('.1f')(v)}%`),
 };
+
+let drager = { titel: 'Gas', verbruik: 'Gasverbruik', eenheid: 'm³', deel: ['dag', 'nacht'] };
+/** Stelt in voor welke energiedrager de grafieken tekenen (labels en eenheid). */
+export function zetDrager(info) { drager = info; }
 
 const css = (naam) => getComputedStyle(document.documentElement).getPropertyValue(naam).trim();
 
@@ -80,7 +85,7 @@ export function periodeGrafiek(container, rijen, soort) {
   const hoogte = m.t + hBoven + tussen + hOnder + m.b;
 
   const svg = root.append('svg').attr('viewBox', `0 0 ${breedte} ${hoogte}`).attr('width', '100%')
-    .attr('role', 'img').attr('aria-label', `Gasverbruik${heeftTemp ? ' en temperatuur' : ''} per ${soort}`);
+    .attr('role', 'img').attr('aria-label', `${drager.verbruik}${heeftTemp ? ' en temperatuur' : ''} per ${soort}`);
 
   const x = d3.scaleBand().domain(rijen.map((r) => r.sleutel)).range([m.l, breedte - m.r])
     .paddingInner(rijen.length > 120 ? 0 : 0.2);
@@ -110,7 +115,7 @@ export function periodeGrafiek(container, rijen, soort) {
   svg.append('g').attr('class', 'as as-y').attr('transform', `translate(${m.l},0)`)
     .call(d3.axisLeft(yM3).ticks(5).tickSize(-(breedte - m.l - m.r)).tickFormat(nl.format(',.0f')))
     .call((g) => g.select('.domain').remove());
-  svg.append('text').attr('class', 'as-titel').attr('x', m.l).attr('y', m.t - 1).text('m³');
+  svg.append('text').attr('class', 'as-titel').attr('x', m.l).attr('y', m.t - 1).text(drager.eenheid);
 
   const balkBreedte = x.bandwidth();
   const r = Math.min(4, balkBreedte / 2);
@@ -158,7 +163,8 @@ export function periodeGrafiek(container, rijen, soort) {
     .attr('width', x.step()).attr('y', m.t).attr('height', hoogte - m.t - m.b)
     .on('mousemove', (event, d) => {
       markering.attr('x', x(d.sleutel)).style('opacity', 1);
-      const regels = [[periodeLabel(d.sleutel, soort)], ['Gas', `${fmt.m3(d.m3)} m³`]];
+      const regels = [[periodeLabel(d.sleutel, soort)], [drager.titel, `${fmt.m3(d.m3)} ${drager.eenheid}`]];
+      if (d.m3_dag !== null && d.m3_dag !== undefined && d.m3_nacht !== null && d.m3_nacht !== undefined) regels.push([`${drager.deel[0]} / ${drager.deel[1]}`, `${fmt.m3(d.m3_dag)} / ${fmt.m3(d.m3_nacht)}`]);
       if (d.temp_gem !== null) regels.push(['Gem. temp.', fmt.temp(d.temp_gem)]);
       if (d.temp_min !== null && d.temp_max !== null) regels.push(['Nacht – dag', `${fmt.temp(d.temp_min)} – ${fmt.temp(d.temp_max)}`]);
       if (soort !== 'dag') regels.push(['Dagen', String(d.dagen)]);
@@ -169,7 +175,7 @@ export function periodeGrafiek(container, rijen, soort) {
 }
 
 const METRIEK = {
-  m3: { titel: 'm³', fmt: fmt.m3 },
+  m3: { titel: null, fmt: fmt.m3 },
   m3_per_graaddag: { titel: 'm³ per graaddag', fmt: fmt.eff },
   temp_gem: { titel: 'Gem. temp. (°C)', fmt: fmt.temp },
   euro: { titel: '€ (marktprijs)', fmt: fmt.euro },
@@ -185,7 +191,7 @@ export function maandLijnen(container, permaand, metriek, eersteJaar, minDagen) 
   const { breedte } = maat(container);
   const hoogte = 300; const m = { l: 56, r: 16, t: 14, b: 28 };
   const svg = root.append('svg').attr('viewBox', `0 0 ${breedte} ${hoogte}`).attr('width', '100%')
-    .attr('role', 'img').attr('aria-label', `${METRIEK[metriek].titel} per maand, per jaar`);
+    .attr('role', 'img').attr('aria-label', `${METRIEK[metriek].titel || drager.eenheid} per maand, per jaar`);
   const x = d3.scalePoint().domain(d3.range(1, 13)).range([m.l, breedte - m.r]).padding(0.3);
   const ext = d3.extent(bruikbaar, (r) => r[metriek]);
   const y = d3.scaleLinear().domain([Math.min(0, ext[0]), ext[1]]).nice().range([hoogte - m.b, m.t]);
@@ -194,7 +200,7 @@ export function maandLijnen(container, permaand, metriek, eersteJaar, minDagen) 
     .call((g) => g.select('.domain').remove());
   svg.append('g').attr('class', 'as as-x').attr('transform', `translate(0,${hoogte - m.b})`)
     .call(d3.axisBottom(x).tickFormat((mm) => MAANDEN_KORT[mm - 1]).tickSizeOuter(0));
-  svg.append('text').attr('class', 'as-titel').attr('x', m.l).attr('y', m.t - 4).text(METRIEK[metriek].titel);
+  svg.append('text').attr('class', 'as-titel').attr('x', m.l).attr('y', m.t - 4).text(METRIEK[metriek].titel || drager.eenheid);
 
   for (const [jaar, rijen] of jaren) {
     const kleur = jaarKleur(jaar, eersteJaar);
@@ -227,14 +233,14 @@ export function spreiding(container, dagen, gekozenJaar) {
   const { breedte } = maat(container);
   const hoogte = 300; const m = { l: 48, r: 16, t: 14, b: 34 };
   const svg = root.append('svg').attr('viewBox', `0 0 ${breedte} ${hoogte}`).attr('width', '100%')
-    .attr('role', 'img').attr('aria-label', 'Gasverbruik per dag tegen gemiddelde buitentemperatuur');
+    .attr('role', 'img').attr('aria-label', `${drager.verbruik} per dag tegen gemiddelde buitentemperatuur`);
   const x = d3.scaleLinear().domain(d3.extent(punten, (d) => d.temp_gem)).nice().range([m.l, breedte - m.r]);
   const y = d3.scaleLinear().domain([0, d3.max(punten, (d) => d.m3)]).nice().range([hoogte - m.b, m.t]);
   svg.append('g').attr('class', 'as as-y').attr('transform', `translate(${m.l},0)`)
     .call(d3.axisLeft(y).ticks(5).tickSize(-(breedte - m.l - m.r))).call((g) => g.select('.domain').remove());
   svg.append('g').attr('class', 'as as-x').attr('transform', `translate(0,${hoogte - m.b})`)
     .call(d3.axisBottom(x).ticks(8).tickFormat((v) => `${v}°`).tickSizeOuter(0));
-  svg.append('text').attr('class', 'as-titel').attr('x', m.l).attr('y', m.t - 4).text('m³ per dag');
+  svg.append('text').attr('class', 'as-titel').attr('x', m.l).attr('y', m.t - 4).text(`${drager.eenheid} per dag`);
   svg.append('text').attr('class', 'as-titel').attr('x', breedte - m.r).attr('y', hoogte - 4)
     .attr('text-anchor', 'end').text('gemiddelde buitentemperatuur');
 
@@ -242,6 +248,6 @@ export function spreiding(container, dagen, gekozenJaar) {
   svg.append('g').selectAll('circle').data(gesorteerd).join('circle')
     .attr('class', (d) => (gekozenJaar && d.jaar === gekozenJaar ? 'stip gekozen' : 'stip'))
     .attr('r', 3.5).attr('cx', (d) => x(d.temp_gem)).attr('cy', (d) => y(d.m3))
-    .on('mousemove', (event, d) => toonTip(event, [[periodeLabel(d.datum, 'dag')], ['Gas', `${fmt.m3(d.m3)} m³`], ['Gem. temp.', fmt.temp(d.temp_gem)]]))
+    .on('mousemove', (event, d) => toonTip(event, [[periodeLabel(d.datum, 'dag')], [drager.titel, `${fmt.m3(d.m3)} ${drager.eenheid}`], ['Gem. temp.', fmt.temp(d.temp_gem)]]))
     .on('mouseleave', verbergTip);
 }

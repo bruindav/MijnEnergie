@@ -1,4 +1,4 @@
-<!-- fix-1, bijgewerkt in fix-5 -->
+<!-- fix-1, bijgewerkt in fix-5 en fix-6 -->
 # Rekenregels
 
 Overgenomen uit het eerdere gasdashboard. De app en de scripts volgen deze regels.
@@ -10,6 +10,15 @@ Overgenomen uit het eerdere gasdashboard. De app en de scripts volgen deze regel
 - **Volledig jaar:** 1 januari en 31 december zijn aanwezig en er ontbreken hooguit 10 dagen.
 - **Kerncijfers:** standaard het laatste volledige jaar; elk jaar is te kiezen. Een onvolledig jaar wordt vergeleken met dezelfde datums een jaar eerder, en alleen als dat jaar minstens 90% van die dagen heeft.
 - **Maandvergelijking:** maanden met minder dan 25 meetdagen tellen niet mee in de grafiek "zelfde maand, verschillende jaren".
+
+## Meterstanden (fix-6)
+- Een stand op datum D geldt als begin van die dag: verbruik(D) = stand(D+1) − stand(D), per register (stroom: normaal, dal, teruglevering normaal, teruglevering dal; gas: m³).
+- Regels met alleen nullen tellen niet als stand.
+- Meerdere standen op één datum: de laagste die niet lager is dan de vorige stand.
+- **Meterwissel** (een register daalt): verbruik = rest op de oude meter + de nieuwe stand (nieuwe meter begint bij 0); geschat.
+- Gat van meerdere dagen met verbruik: gelijk verdeeld over die dagen (geschat). Gat van meer dan 3 dagen zonder enige toename: die dagen blijven leeg.
+- Meterstanden van gas vullen alleen dagen aan waarvoor nog geen (uur)data is; uurdata gaat voor.
+- Stroomdagen krijgen de temperatuur van dezelfde gasdag, anders via Open-Meteo.
 
 ## Kosten en prijzen (fix-2)
 - **€ (kosten):** alleen de variabele marktprijs per uur × verbruik, incl. btw, zonder opslag, energiebelasting en vaste kosten.
