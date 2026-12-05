@@ -488,12 +488,12 @@ function tegel(label, waarde, eenheid, verschil, beterAlsLager = true, toelichti
 }
 
 // fix-9: info-knop bij een tegel; de uitleg klapt open onder de waarde.
-function metInfo(t, id, inhoud) {
+function metInfo(t, id, inhoud, label = 'Uitleg en gemiddelde prijs') { // fix-16: label instelbaar
   const knop = el('button', 'i', 'info-knop');
   knop.type = 'button';
   knop.setAttribute('aria-expanded', 'false');
   knop.setAttribute('aria-controls', id);
-  knop.setAttribute('aria-label', 'Uitleg en gemiddelde prijs');
+  knop.setAttribute('aria-label', label);
   const vak = el('div', null, 'info-tekst');
   vak.id = id; vak.hidden = true;
   vak.append(...inhoud);
@@ -504,6 +504,22 @@ function metInfo(t, id, inhoud) {
   t.querySelector('.lbl').append(knop);
   t.append(vak);
   return t;
+}
+
+// fix-16: uitleg bij graaddagen (stond eerder in de voettekst).
+function graaddagInfo() {
+  const plek = weerLocatie()?.naam;
+  return [
+    el('p', 'Graaddagen geven aan hoe koud het was. Per dag: 18 °C min de gemiddelde buitentemperatuur, nooit minder dan 0. Een dag van 8 °C telt dus als 10 graaddagen, een dag van 20 °C als 0.'),
+    el('p', 'Hoe meer graaddagen, hoe meer je moet stoken. Een hoger getal dan vorig jaar betekent een kouder jaar.'),
+    el('p', `De temperaturen komen van Open-Meteo${plek ? ` voor ${plek}` : ''}. Meer in docs/rekenregels.md.`),
+  ];
+}
+function m3GraaddagInfo() {
+  return [
+    el('p', 'Je gasverbruik gedeeld door het aantal graaddagen. Zo reken je het weer weg: daalt dit getal, dan stookte je echt zuiniger en niet alleen omdat het warmer was.'),
+    el('p', 'Warm water en koken tellen ook mee in je verbruik; daardoor is het getal in warme maanden hoger.'),
+  ];
 }
 
 /** Gemiddelde gasprijs (kale marktprijs) van de kerncijfer-periode, met uitleg wat er wel en niet in zit. */
@@ -566,8 +582,8 @@ function tekenKerncijfers() {
     tegels.append(
       tegel('Gasverbruik', fmt.m3Heel(nu.m3), 'm³', verschil.m3, true, tov),
       metInfo(tegel('Gaskosten (marktprijs)', fmt.euro(nu.euro), '', verschil.euro, true, tov), 'info-gaskosten', prijsInfo(nu.jaar, deel, k)),
-      tegel('Graaddagen', fmt.gd(nu.graaddagen), '', verschil.graaddagen, null, vorig ? `${tov} (hoger = kouder)` : ''),
-      tegel('m³ per graaddag', fmt.eff(nu.m3_per_graaddag), '', verschil.m3_per_graaddag, true, vorig ? `${tov} (gecorrigeerd voor het weer)` : ''),
+      metInfo(tegel('Graaddagen', fmt.gd(nu.graaddagen), '', verschil.graaddagen, null, vorig ? `${tov} (hoger = kouder)` : ''), 'info-graaddagen', graaddagInfo(), 'Uitleg graaddagen'),
+      metInfo(tegel('m³ per graaddag', fmt.eff(nu.m3_per_graaddag), '', verschil.m3_per_graaddag, true, vorig ? `${tov} (gecorrigeerd voor het weer)` : ''), 'info-m3gd', m3GraaddagInfo(), 'Uitleg m³ per graaddag'),
     );
   } else {
     const perDag = (p) => (p && p.m3 !== null ? p.m3 / p.dagen : null);
@@ -1439,6 +1455,7 @@ function koppel() {
 
 async function start() {
   if ($('versie').textContent === '__VERSIE__') $('versie').textContent = 'lokaal';
+  if ($('fix').textContent === '__FIX__') $('fix').textContent = 'lokaal'; // fix-16
   koppel();
   try {
     await laadUitOpslag();
