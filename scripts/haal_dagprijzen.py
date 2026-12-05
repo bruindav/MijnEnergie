@@ -2,7 +2,8 @@
 # fix-9: haalt de gasprijs per gasdag (06:00-06:00) van de afgelopen weken op, voor het tabblad Gasprijs.
 # Draait in de Pages-workflow (dagelijks en bij elke publicatie) en schrijft een klein JSON-bestand
 # naast de app, zodat de browser niets van een andere site hoeft op te halen (strenge CSP).
-# Bronnen (publiek, zonder sleutel): EnergyZero, met easyEnergy als reserve.
+# Bronnen (publiek, zonder sleutel): EnergyZero (usageType 3 = gas, per uur, één prijs per gasdag), met easyEnergy als reserve.
+# Gecontroleerd 5-12-2026: EnergyZero gaf €0,79/m³ excl. btw bij TTF ~€79/MWh (≈ €0,77/m³), dus kale marktprijs.
 # Faalt nooit hard: zonder bruikbare prijzen wordt er niets geschreven en toont de app "niet beschikbaar".
 #
 # Gebruik: python3 scripts/haal_dagprijzen.py <uitvoerbestand> [dagen]
@@ -83,12 +84,6 @@ def main():
                 print(naam, ", ".join(f"{d['datum'][5:]}={d['prijs']:.3f}" for d in reeks[-8:]))
             except Exception as fout:
                 print(f"{naam}: mislukt ({type(fout).__name__}: {fout})")
-        for u in (1, 2, 3, 4):
-            try:
-                ruw = energyzero(van, tot, u)
-                print(f"EnergyZero usageType={u}: {len(ruw)} punten, laatste:", [(t.isoformat(), p) for t, p in ruw[-3:]])
-            except Exception as fout:
-                print(f"EnergyZero usageType={u}: mislukt ({fout})")
         return 0
 
     for naam, site, haal in BRONNEN:
