@@ -1,5 +1,6 @@
 <!DOCTYPE html>
 <!-- fix-1: eerste versie van de MijnEnergie-webapp (tabblad Verbruik + Gegevens). -->
+<!-- fix-10: meerdere adressen (keuze bovenin, beheer onder Gegevens). -->
 <!-- fix-9: tabblad Gasprijs (actuele dagprijs, gemiddelde prijzen, voordeel t.o.v. vast). -->
 <!-- fix-8: app-icoon (favicon, beginscherm) en webmanifest. -->
 <!-- fix-6: keuze gas/stroom in het tabblad Verbruik; teksten met data-label volgen de gekozen drager. -->
@@ -31,6 +32,9 @@
     <h1><img class="logo" src="icons/icoon.svg" alt="" width="32" height="32">MijnEnergie</h1>
     <p class="lead" id="samenvatting">Houd je energieverbruik bij en vergelijk het met andere periodes en het weer.</p>
     <p class="muted" id="dekking"></p>
+    <div class="bar adresbalk" id="adres-balk" hidden>
+      <label class="fld-inline">Adres <select id="kies-adres" aria-label="Kies een adres"></select></label>
+    </div>
   </header>
 
   <nav class="tabs" role="tablist" aria-label="Onderdelen">
@@ -225,8 +229,19 @@
 
   <!-- ===================== Gegevens ===================== -->
   <section id="paneel-gegevens" role="tabpanel" aria-labelledby="tab-gegevens" hidden>
+    <details class="card fold" id="adressen-kaart">
+      <summary><h2>Adressen</h2></summary>
+      <p class="muted">Houd ook het verbruik van een ander adres bij, bijvoorbeeld van een familielid. Elk adres heeft eigen gegevens. Inladen, backup en wissen gelden steeds voor het adres dat bovenin gekozen is.</p>
+      <ul class="adreslijst" id="adreslijst"></ul>
+      <div class="bar">
+        <input type="text" id="in-nieuw-adres" maxlength="60" placeholder="Naam, bijv. Mama of Dorpsstraat 1" aria-label="Naam van het nieuwe adres">
+        <button type="button" class="knop" id="knop-adres-toevoegen">Adres toevoegen</button>
+      </div>
+      <p class="melding" id="melding-adres" role="status" aria-live="polite"></p>
+    </details>
+
     <div class="card">
-      <h2>Verbruik inladen</h2>
+      <h2>Verbruik inladen<span class="adres-naam" id="inladen-adres"></span></h2>
       <p class="muted">Kies een of meer bestanden van je energieleverancier of netbeheerder: <b>Excel (.xlsx)</b> of <b>CSV</b>, met uurwaarden, dagwaarden of <b>meterstanden</b> (gas en stroom). De app herkent zelf het oude verbruiksoverzicht, de nieuwe exports, meterstandenbestanden en de dag-CSV van MijnEnergie. Meterstanden van meerdere jaren kun je in één keer kiezen. Nieuwe dagen worden toegevoegd aan wat er al staat; dubbele dagen worden bijgewerkt.</p>
       <div class="bar">
         <label class="knop primair bestand">Bestanden kiezen<input type="file" id="in-csv" multiple accept=".xlsx,.csv,.txt,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"></label>
@@ -251,7 +266,7 @@
       <div class="bar">
         <button type="button" class="knop" id="knop-backup">Backup downloaden</button>
         <label class="knop bestand">Backup terugzetten<input type="file" id="in-backup" accept=".json,application/json"></label>
-        <button type="button" class="knop gevaar" id="knop-wis">Alles wissen</button>
+        <button type="button" class="knop gevaar" id="knop-wis">Gegevens van dit adres wissen</button>
       </div>
       <p class="melding" id="melding-opslag" role="status" aria-live="polite"></p>
     </div>

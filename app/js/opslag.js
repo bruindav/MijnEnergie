@@ -1,12 +1,18 @@
+// fix-10: meerdere adressen. Elk adres heeft eigen datasets; het eerste adres (id "hoofd") gebruikt de
+//         bestaande plek, zodat bestaande gegevens zonder migratie onder dat adres vallen.
 // fix-1: opslaglaag. De rest van de app praat alleen met deze interface.
 // fix-6: meerdere datasets (gas_dagen, stroom_dagen) in opslag en backup.
 // fix-2: lokale opslag in IndexedDB (in plaats van localStorage) en cloudopslag in de eigen
 //        Firebase van de eigenaar (zie firebase.js en docs/ontwerp.md, "Opslag").
 //
-// Interface (alle methodes async):
-//   laad()                 -> { gas_dagen: {bron, bijgewerkt, rijen[]} } of null
-//   bewaar(dataset, data)  -> void
-//   wis()                  -> void
+// Interface (alle methodes async, behalve kiesAdres):
+//   laad()                 -> { gas_dagen: {bron, bijgewerkt, rijen[]} } of null   (van het gekozen adres)
+//   bewaar(dataset, data)  -> void                                                  (idem)
+//   wis()                  -> void                                                  (alleen het gekozen adres)
+//   adressen()             -> [{id, naam}]   (altijd minstens het hoofdadres)
+//   bewaarAdressen(lijst)  -> void
+//   kiesAdres(id)          -> zet het adres waarop laad/bewaar/wis werken
+//   verwijderAdres(id)     -> wist de gegevens van dat adres en haalt het uit de lijst (niet het hoofdadres)
 //
 // Backup: exporteerBackup()/leesBackup() werken op elk opslagtype; het bestand is
 // gewone JSON die de gebruiker zelf bewaart. Zo zet je ook data over van lokaal naar Firebase.
@@ -22,6 +28,43 @@ const OUDE_SLEUTEL = 'mijnenergie.v1'; // localStorage uit fix-1
 export const BACKUP_FORMAAT = 'mijnenergie-backup';
 export const BACKUP_VERSIE = 1;
 const MAX_BACKUP_BYTES = 20 * 1024 * 1024;
+
+// ---------- adressen (fix-10) ----------
+export const HOOFDADRES = 'hoofd';
+const ADRES_ID_RE = /^[a-z0-9]{1,20}$/;
+const MAX_ADRESSEN = 20;
+export const STANDAARD_ADRESSEN = [{ id: HOOFDADRES, naam: 'Mijn adres' }];
+
+/** Maakt een adresnaam veilig en kort; gebruikt alleen tekst, nooit HTML. */
+export function schoneNaam(naam) {
+  return String(naam ?? '').replace(/[\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 60);
+}
+
+/** Controleert een adreslijst; het hoofdadres staat altijd vooraan. */
+export function schoneAdressen(lijst) {
+  const uit = [];
+  const gezien = new Set();
+  for (const a of Array.isArray(lijst) ? lijst : []) {
+    if (!a || !ADRES_ID_RE.test(String(a.id)) || gezien.has(a.id)) continue;
+    const naam = schoneNaam(a.naam) || (a.id === HOOFDADRES ? 'Mijn adres' : 'Adres');
+    uit.push({ id: a.id, naam });
+    gezien.add(a.id);
+  }
+  if (!gezien.has(HOOFDADRES)) uit.unshift({ ...STANDAARD_ADRESSEN[0] });
+  else uit.sort((a, b) => (a.id === HOOFDADRES ? -1 : b.id === HOOFDADRES ? 1 : 0));
+  return uit.slice(0, MAX_ADRESSEN);
+}
+
+export function nieuwAdresId() {
+  const b = new Uint8Array(5);
+  crypto.getRandomValues(b);
+  return `a${[...b].map((x) => x.toString(16).padStart(2, '0')).join('')}`;
+}
+
+function controleerAdresId(id) {
+  if (!ADRES_ID_RE.test(String(id))) throw new Error('Ongeldig adres.');
+  return id;
+}
 
 function openDb() {
   return new Promise((ok, fout) => {
@@ -59,6 +102,31 @@ export class LokaleOpslag {
     this.soort = 'lokaal';
     this.naam = 'Lokaal, alleen in deze browser op dit apparaat';
     this.db = null;
+    this.adres = HOOFDADRES;
+  }
+
+  kiesAdres(id) { this.adres = controleerAdresId(id); }
+
+  /** Sleutel van een dataset voor een adres; het hoofdadres houdt de sleutels van vóór fix-10. */
+  sleutel(dataset, adres = this.adres) {
+    return adres === HOOFDADRES ? dataset : `${adres}/${dataset}`;
+  }
+
+  async adressen() {
+    const db = await this.verbind();
+    return schoneAdressen(await transactie(db, 'readonly', (s) => verzoekAlsBelofte(s.get('_adressen'))));
+  }
+
+  async bewaarAdressen(lijst) {
+    const db = await this.verbind();
+    await transactie(db, 'readwrite', (s) => s.put(schoneAdressen(lijst), '_adressen'));
+  }
+
+  async verwijderAdres(id) {
+    if (controleerAdresId(id) === HOOFDADRES) throw new Error('Het eerste adres kan niet weg.');
+    const db = await this.verbind();
+    await transactie(db, 'readwrite', (s) => { for (const naam of DATASETS) s.delete(this.sleutel(naam, id)); });
+    await this.bewaarAdressen((await this.adressen()).filter((a) => a.id !== id));
   }
 
   async verbind() {
@@ -87,7 +155,7 @@ export class LokaleOpslag {
     const db = await this.verbind();
     const uit = {};
     for (const naam of DATASETS) {
-      const data = await transactie(db, 'readonly', (s) => verzoekAlsBelofte(s.get(naam)));
+      const data = await transactie(db, 'readonly', (s) => verzoekAlsBelofte(s.get(this.sleutel(naam))));
       if (data) uit[naam] = data;
     }
     return Object.keys(uit).length ? uit : null;
@@ -95,22 +163,25 @@ export class LokaleOpslag {
 
   async bewaar(dataset, data) {
     const db = await this.verbind();
-    await transactie(db, 'readwrite', (s) => s.put({ ...data, bijgewerkt: new Date().toISOString() }, dataset));
+    if (!DATASETS.includes(dataset)) throw new Error(`Onbekende dataset: ${dataset}`);
+    await transactie(db, 'readwrite', (s) => s.put({ ...data, bijgewerkt: new Date().toISOString() }, this.sleutel(dataset)));
   }
 
   async wis() {
     const db = await this.verbind();
-    await transactie(db, 'readwrite', (s) => s.clear());
+    // fix-10: alleen de datasets van het gekozen adres; andere adressen en de adreslijst blijven staan
+    await transactie(db, 'readwrite', (s) => { for (const naam of DATASETS) s.delete(this.sleutel(naam)); });
   }
 }
 
 /** Maakt een backupbestand (Blob) van alles wat in de opslag staat. */
-export async function exporteerBackup(opslag) {
+export async function exporteerBackup(opslag, adresNaam = null) {
   const inhoud = (await opslag.laad()) || {};
   const backup = {
     formaat: BACKUP_FORMAAT,
     versie: BACKUP_VERSIE,
     gemaakt: new Date().toISOString(),
+    adres: adresNaam ? schoneNaam(adresNaam) : undefined, // fix-10: alleen ter herkenning
     datasets: inhoud,
   };
   return new Blob([JSON.stringify(backup)], { type: 'application/json' });
@@ -141,5 +212,5 @@ export async function leesBackup(bestand) {
     aantallen[drager.naam] = rijen.length;
   }
   if (!Object.keys(datasets).length) throw new Error('De backup bevat geen gegevens.');
-  return { gemaakt: typeof backup.gemaakt === 'string' ? backup.gemaakt.slice(0, 30) : null, datasets, aantallen };
+  return { gemaakt: typeof backup.gemaakt === 'string' ? backup.gemaakt.slice(0, 30) : null, adres: schoneNaam(backup.adres) || null, datasets, aantallen };
 }

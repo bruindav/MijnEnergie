@@ -1,4 +1,4 @@
-<!-- fix-1, bijgewerkt in fix-2 t/m fix-9 -->
+<!-- fix-1, bijgewerkt in fix-2 t/m fix-10 -->
 # Ontwerp MijnEnergie
 
 ## Doel
@@ -49,6 +49,7 @@ Eis (dave, 5-12-2026): geen server op een laptop. Voor dave staat de data in Fir
 - Indeling in Firestore: `gebruikers/{uid}` (`datasets.{naam}`: bron, bijgewerkt, jaren) en `gebruikers/{uid}/{dataset}/{jaar}` (rijen), met dataset `gas_dagen` of `stroom_dagen`. Per jaar één document, ruim onder de grens van 1 MB.
 - **Overzetten:** de knop *Lokale gegevens naar de cloud kopiëren*, of een backup downloaden en terugzetten.
 - **Migratie:** data uit fix-1 (localStorage) wordt bij de eerste start automatisch naar IndexedDB verplaatst.
+- **Adressen (fix-10):** elk adres heeft eigen datasets. Het eerste adres (id `hoofd`) gebruikt de plek van vóór fix-10, dus bestaande gegevens vallen er zonder migratie onder. Lokaal: sleutels `gas_dagen` (hoofd) en `<adresId>/gas_dagen`, adreslijst onder `_adressen`. Firestore: hoofd onder `gebruikers/{uid}`, andere adressen onder `gebruikers/{uid}/adressen/{adresId}` (zelfde indeling), adreslijst in `gebruikers/{uid}/instellingen/adressen`. De Firestore-regels hoeven niet te veranderen. Inladen, backup en wissen werken op het gekozen adres; "lokaal naar cloud" kopieert alle adressen. De gasprijsinstellingen gelden voor alle adressen.
 
 ### Eenmalige inrichting Firebase (eigenaar)
 1. Maak een project aan op console.firebase.google.com (Spark-abonnement).
@@ -99,4 +100,5 @@ De repo is publiek. Daarom staat er **geen** eigen verbruiksdata, EAN-code of kl
 | fix-7 | maandletter in elke staaf bij de weergave per maand |
 | fix-8 | app-icoon (favicon en beginscherm telefoon) met webmanifest |
 | fix-9 | tabblad Gasprijs: kale marktprijs, jouw prijs, vast tarief (CBS of eigen), voordeel; actuele dagprijs (dagelijks opgehaald); info-knop met gemiddelde gasprijs bij de kerncijfers |
+| fix-10 | meerdere adressen (bijv. ook een familielid): keuze bovenin, beheer onder Gegevens, gegevens per adres gescheiden |
 | later | stroom en P1, historie van dagprijzen, afweging hybride warmtepomp |
