@@ -1,15 +1,18 @@
 // fix-1: koppelt gegevens, berekeningen en grafieken aan de pagina.
+// fix-6: stroom als tweede energiedrager; meterstanden importeren; alle datasets in opslag en backup.
 // fix-5: jaarkeuze bij de kerncijfers.
 // fix-4: toont 'lokaal' als versie wanneer de app niet via de publicatie-workflow draait.
 // fix-3: exports van de leverancier (xlsx/csv, meerdere tegelijk) inlezen, samenvoegen en temperaturen aanvullen.
 // fix-2: lokale database (IndexedDB) voor iedereen; inloggen met Google + Firebase voor de eigenaar.
 // Veiligheid: gebruikersdata komt alleen via textContent / d3 .text() op de pagina, nooit via innerHTML.
 /* global d3 */
-import { leesCsv, dekking, kaleRijen, controleerRijen } from './data.js';
+import { leesCsv, dekking, kaleRijen } from './data.js';
+import { DRAGERS, controleer, naarWeergave } from './drager.js';
+import { standenNaarDagen } from './meterstanden.js';
 import { leesImportBestand, voegSamen } from './import.js';
 import { vulTemperaturenAan, LOCATIE } from './temperatuur.js';
 import { perPeriode, kerncijfers, standaardKernjaar, maandOverJaren, volleJaren, MIN_DAGEN_MAAND } from './bereken.js';
-import { periodeGrafiek, maandLijnen, spreiding, jaarKleur, fmt } from './grafieken.js';
+import { periodeGrafiek, maandLijnen, spreiding, jaarKleur, fmt, zetDrager } from './grafieken.js';
 import { LokaleOpslag, exporteerBackup, leesBackup } from './opslag.js';
 import { firebaseConfig } from './firebase-config.js';
 
@@ -20,9 +23,10 @@ const lokaal = new LokaleOpslag();
 let opslag = lokaal;
 let fb = null; // firebase.js-module, alleen geladen als er een configuratie is
 const staat = {
-  dagen: [],
-  bron: null,
-  bijgewerkt: null,
+  // per drager de opgeslagen (kale) rijen
+  data: { gas: { rijen: [], bron: null, bijgewerkt: null }, stroom: { rijen: [], bron: null, bijgewerkt: null } },
+  drager: 'gas',
+  dagen: [], // weergave van de gekozen drager (zie drager.js)
   soort: 'maand',
   jaar: '',
   metriek: 'm3',
@@ -75,22 +79,58 @@ function kiesTab(naam) {
 }
 
 // ---------- gegevens laden ----------
-async function zetGegevens(dagen, bron, bewaren = true) {
-  staat.dagen = dagen;
-  staat.bron = bron;
-  const jaren = [...new Set(dagen.map((d) => d.jaar))];
-  staat.jaar = '';
-  staat.jaarSpreiding = jaren[jaren.length - 1];
-  staat.kernJaar = standaardKernjaar(dagen);
-  staat.maand = dagen[dagen.length - 1].maand;
-  if (bewaren) {
-    await opslag.bewaar('gas_dagen', { bron, rijen: kaleRijen(dagen) });
+const info = () => DRAGERS[staat.drager];
+const heeftData = (drager) => staat.data[drager].rijen.length > 0;
+
+/** Kiest de energiedrager voor het tabblad Verbruik en past teksten en keuzes aan. */
+function activeer(drager) {
+  staat.drager = drager;
+  const i = info();
+  document.body.dataset.drager = drager;
+  zetDrager(i);
+  for (const e of document.querySelectorAll('[data-label]')) {
+    const w = { eenheid: i.eenheid, verbruik: i.verbruik, 'verbruik-eenheid': `${i.verbruik} (${i.eenheid})`, 'verbruik-klein': i.verbruik.toLowerCase(), deel2: i.deel[1][0].toUpperCase() + i.deel[1].slice(1) }[e.dataset.label];
+    if (w !== undefined) e.textContent = w;
   }
-  const opgeslagen = await opslag.laad();
-  staat.bijgewerkt = opgeslagen?.gas_dagen?.bijgewerkt ?? null;
-  vulKeuzes();
+  $('titel-spreiding').textContent = i.weer ? 'Hoe kouder, hoe meer gas' : 'Temperatuur en stroomverbruik';
+  for (const b of $('kies-drager').querySelectorAll('button')) {
+    const aan = b.dataset.waarde === drager; b.classList.toggle('aan', aan); b.setAttribute('aria-pressed', String(aan));
+  }
+  $('drager-balk').hidden = !(heeftData('gas') && heeftData('stroom'));
+  if (!i.weer && ['m3_per_graaddag', 'euro'].includes(staat.metriek)) {
+    staat.metriek = 'm3';
+    for (const b of $('kies-metriek').querySelectorAll('button')) {
+      const aan = b.dataset.waarde === 'm3'; b.classList.toggle('aan', aan); b.setAttribute('aria-pressed', String(aan));
+    }
+  }
+  staat.dagen = naarWeergave(drager, staat.data[drager].rijen);
+  staat.bron = staat.data[drager].bron;
+  staat.bijgewerkt = staat.data[drager].bijgewerkt;
+  if (staat.dagen.length) {
+    const jaren = [...new Set(staat.dagen.map((d) => d.jaar))];
+    staat.jaar = '';
+    staat.jaarSpreiding = jaren[jaren.length - 1];
+    staat.kernJaar = standaardKernjaar(staat.dagen);
+    staat.maand = staat.dagen[staat.dagen.length - 1].maand;
+    vulKeuzes();
+  }
   toonStatus();
   teken();
+}
+
+/** Bewaart de rijen van één drager en toont ze. rijen zijn al gecontroleerd (drager.js). */
+async function zetDataset(drager, rijen, bron, bewaren = true, bijgewerkt = null) {
+  staat.data[drager] = { rijen, bron, bijgewerkt };
+  if (bewaren) {
+    await opslag.bewaar(DRAGERS[drager].dataset, { bron, rijen });
+    staat.data[drager].bijgewerkt = new Date().toISOString();
+  }
+}
+
+/** Kiest na het laden welke drager getoond wordt: de huidige als die data heeft, anders de eerste met data. */
+function toonBesteDrager(voorkeur = staat.drager) {
+  const keuze = heeftData(voorkeur) ? voorkeur : (['gas', 'stroom'].find(heeftData) || 'gas');
+  activeer(keuze);
 }
 
 async function laadVoorbeeld() {
@@ -98,7 +138,8 @@ async function laadVoorbeeld() {
     const antwoord = await fetch('voorbeelddata/voorbeeld_gas_per_dag.csv');
     if (!antwoord.ok) throw new Error('Voorbeelddata niet gevonden.');
     const { dagen } = leesCsv(await antwoord.text());
-    await zetGegevens(dagen, 'Voorbeelddata (verzonnen verbruik, echte KNMI-temperaturen)');
+    await zetDataset('gas', kaleRijen(dagen), 'Voorbeelddata (verzonnen verbruik, echte KNMI-temperaturen)');
+    toonBesteDrager('gas');
     melding('melding-import', `Voorbeelddata geladen: ${dagen.length} dagen.`, 'ok');
     kiesTab('verbruik');
   } catch (fout) {
@@ -125,21 +166,22 @@ function toonStatus() {
   rij('Opslag', opslag.naam);
   if (opslag.soort === 'firebase') rij('Gebruikers-ID', opslag.uid);
   toonInlog();
+  for (const d of Object.values(DRAGERS)) {
+    const ds = staat.data[d.naam];
+    if (!ds.rijen.length) { rij(d.titel, 'geen gegevens'); continue; }
+    const eerste = ds.rijen[0].datum; const laatste = ds.rijen[ds.rijen.length - 1].datum;
+    rij(d.titel, `${datumNL(eerste)} t/m ${datumNL(laatste)} (${ds.rijen.length} dagen) · bron: ${ds.bron || 'onbekend'}${ds.bijgewerkt ? ` · opgeslagen ${new Date(ds.bijgewerkt).toLocaleString('nl-NL')}` : ''}`);
+  }
   if (!heeft) {
-    rij('Gegevens', 'geen');
     $('dekking').textContent = '';
     $('samenvatting').textContent = 'Houd je energieverbruik bij en vergelijk het met andere periodes en het weer.';
     return;
   }
   const dk = dekking(staat.dagen);
-  rij('Bron', staat.bron || 'onbekend');
-  rij('Periode', `${datumNL(dk.eerste)} t/m ${datumNL(dk.laatste)} (${dk.aantal} dagen)`);
-  if (staat.bijgewerkt) rij('Laatst opgeslagen', new Date(staat.bijgewerkt).toLocaleString('nl-NL'));
-
-  const delen = [`Meetperiode ${datumNL(dk.eerste)} t/m ${datumNL(dk.laatste)}.`];
+  const delen = [`${info().titel}: meetperiode ${datumNL(dk.eerste)} t/m ${datumNL(dk.laatste)}.`];
   if (dk.ontbrekend.length) delen.push(`${dk.ontbrekend.length} ${dk.ontbrekend.length === 1 ? 'dag ontbreekt' : 'dagen ontbreken'} (${dk.ontbrekend.slice(0, 3).map(datumNL).join(', ')}${dk.ontbrekend.length > 3 ? ', …' : ''}).`);
-  if (dk.geschat.length) delen.push(`${dk.geschat.length} dagen bevatten door de leverancier geschatte uren.`);
-  if (!dk.heeftTemp) delen.push('Je bestand heeft geen temperaturen, dus graaddagen en temperatuurgrafieken ontbreken.');
+  if (dk.geschat.length) delen.push(staat.drager === 'gas' ? `${dk.geschat.length} dagen bevatten geschatte waarden.` : `${dk.geschat.length} dagen zijn geschat (verdeeld over een periode zonder dagstanden of rond een meterwissel).`);
+  if (!dk.heeftTemp) delen.push('Er zijn geen temperaturen, dus graaddagen en temperatuurgrafieken ontbreken.');
   $('dekking').textContent = delen.join(' ');
 }
 
@@ -157,17 +199,16 @@ function toonInlog() {
 }
 
 async function laadUitOpslag() {
-  const opgeslagen = await opslag.laad();
-  const gas = opgeslagen?.gas_dagen;
-  if (gas?.rijen?.length) {
-    try {
-      const { dagen } = controleerRijen(gas.rijen);
-      await zetGegevens(dagen, gas.bron, false);
-      return;
-    } catch { /* beschadigde opslag: begin leeg */ }
+  const opgeslagen = (await opslag.laad()) || {};
+  for (const d of Object.values(DRAGERS)) {
+    const ds = opgeslagen[d.dataset];
+    let rijen = [];
+    if (ds?.rijen?.length) {
+      try { rijen = controleer(d.naam, ds.rijen); } catch { rijen = []; /* beschadigde opslag: leeg */ }
+    }
+    staat.data[d.naam] = { rijen, bron: ds?.bron ?? null, bijgewerkt: ds?.bijgewerkt ?? null };
   }
-  staat.dagen = []; staat.bron = null; staat.bijgewerkt = null;
-  toonStatus();
+  toonBesteDrager();
 }
 
 async function wisselOpslag(gebruiker) {
@@ -231,6 +272,7 @@ function korteDatum(s) {
 
 function tekenKerncijfers() {
   const k = staat.kernJaar ? kerncijfers(staat.dagen, Number(staat.kernJaar)) : null;
+  if (k) k.terug = staat.dagen.filter((d) => d.jaar === Number(staat.kernJaar)).reduce((a, d) => a + (d.terug || 0), 0);
   const tegels = $('tegels');
   tegels.replaceChildren();
   if (!k) {
@@ -242,22 +284,37 @@ function tekenKerncijfers() {
   const deel = vol ? '' : ` (${korteDatum(periode.van)} t/m ${korteDatum(periode.tot)})`;
   const tov = vorig ? (vol ? `t.o.v. ${vorig.jaar}` : `t.o.v. zelfde periode ${vorig.jaar}`) : '';
   $('kern-jaar').textContent = `${nu.jaar}${deel}`;
-  tegels.append(
-    tegel('Gasverbruik', fmt.m3Heel(nu.m3), 'm³', verschil.m3, true, tov),
-    tegel('Gaskosten (marktprijs)', fmt.euro(nu.euro), '', verschil.euro, true, tov),
-    tegel('Graaddagen', fmt.gd(nu.graaddagen), '', verschil.graaddagen, null, vorig ? `${tov} (hoger = kouder)` : ''),
-    tegel('m³ per graaddag', fmt.eff(nu.m3_per_graaddag), '', verschil.m3_per_graaddag, true, vorig ? `${tov} (gecorrigeerd voor het weer)` : ''),
-  );
+  const i = info();
+  if (i.weer) {
+    tegels.append(
+      tegel('Gasverbruik', fmt.m3Heel(nu.m3), 'm³', verschil.m3, true, tov),
+      tegel('Gaskosten (marktprijs)', fmt.euro(nu.euro), '', verschil.euro, true, tov),
+      tegel('Graaddagen', fmt.gd(nu.graaddagen), '', verschil.graaddagen, null, vorig ? `${tov} (hoger = kouder)` : ''),
+      tegel('m³ per graaddag', fmt.eff(nu.m3_per_graaddag), '', verschil.m3_per_graaddag, true, vorig ? `${tov} (gecorrigeerd voor het weer)` : ''),
+    );
+  } else {
+    const perDag = (p) => (p && p.m3 !== null ? p.m3 / p.dagen : null);
+    const pdVerschil = vorig && perDag(vorig) ? ((perDag(nu) - perDag(vorig)) / perDag(vorig)) * 100 : null;
+    const dalPct = (p) => (p && p.m3 ? (p.m3_nacht / p.m3) * 100 : null);
+    const terug = k.terug;
+    tegels.append(
+      tegel('Stroomverbruik', fmt.m3Heel(nu.m3), 'kWh', verschil.m3, true, tov),
+      tegel('Gemiddeld per dag', fmt.m3(perDag(nu)), 'kWh', pdVerschil, true, tov),
+      tegel('Aandeel dal', dalPct(nu) === null ? '—' : `${Math.round(dalPct(nu))}%`, '', null, null, vorig && dalPct(vorig) !== null ? `${vorig.jaar}: ${Math.round(dalPct(vorig))}%` : ''),
+    );
+    if (terug) tegels.append(tegel('Teruglevering', fmt.m3Heel(terug), 'kWh', null, null, ''));
+  }
   const uitleg = [];
   if (vol) uitleg.push('Volledig kalenderjaar.');
   else uitleg.push(`Onvolledig jaar: ${nu.dagen} meetdagen van ${korteDatum(periode.van)} t/m ${korteDatum(periode.tot)}.${vorig ? ` Vergeleken met dezelfde datums in ${vorig.jaar}.` : ''}`);
   if (!vorig) uitleg.push(`Geen vergelijking: ${nu.jaar - 1} heeft te weinig meetdagen in deze periode.`);
-  uitleg.push('Kosten zijn alleen de variabele marktprijs per uur × verbruik (incl. btw), zonder opslag, energiebelasting en vaste kosten.');
+  if (info().kosten) uitleg.push('Kosten zijn alleen de variabele marktprijs per uur × verbruik (incl. btw), zonder opslag, energiebelasting en vaste kosten.');
+  else uitleg.push('Normaal en dal volgen de tellers van je meter.');
   $('kern-uitleg').textContent = uitleg.join(' ');
   if (nu.m3 !== null) {
-    const zin = [`In ${nu.jaar}${deel} verbruikte je ${fmt.m3Heel(nu.m3)} m³ gas.`];
+    const zin = [`In ${nu.jaar}${deel} verbruikte je ${fmt.m3Heel(nu.m3)} ${info().eenheid} ${info().naam}.`];
     if (vorig && verschil.m3 !== null) zin.push(`Dat is ${fmt.pct(verschil.m3)} ten opzichte van ${vol ? vorig.jaar : `dezelfde periode in ${vorig.jaar}`}.`);
-    if (vorig && verschil.m3_per_graaddag !== null) {
+    if (info().weer && vorig && verschil.m3_per_graaddag !== null) {
       zin.push(verschil.m3_per_graaddag < 0
         ? `Gecorrigeerd voor het weer stookte je ${fmt.pct(-verschil.m3_per_graaddag).replace('+', '')} zuiniger.`
         : `Gecorrigeerd voor het weer stookte je ${fmt.pct(verschil.m3_per_graaddag).replace('+', '')} meer.`);
@@ -279,10 +336,10 @@ function tekenMaandtabel() {
     cel(tr, String(r.dagen), r.dagen < MIN_DAGEN_MAAND ? 'onvolledig' : '');
     cel(tr, fmt.m3(r.m3));
     cel(tr, fmt.pct(r.m3_vs_vorig_pct), r.m3_vs_vorig_pct === null ? '' : r.m3_vs_vorig_pct < 0 ? 'goed' : 'slecht');
-    cel(tr, fmt.euro(r.euro));
+    cel(tr, fmt.euro(r.euro), 'alleen-gas');
     cel(tr, fmt.temp(r.temp_gem));
     cel(tr, fmt.gd(r.graaddagen));
-    cel(tr, fmt.eff(r.m3_per_graaddag));
+    cel(tr, fmt.eff(r.m3_per_graaddag), 'alleen-gas');
     cel(tr, r.nacht_pct === null ? '—' : `${Math.round(r.nacht_pct)}%`);
     tbody.append(tr);
   }
@@ -297,9 +354,9 @@ function tekenJaartabel() {
   tbody.replaceChildren();
   for (const r of jaren) {
     const tr = el('tr', null, vol.has(r.jaar) ? '' : 'onvolledig');
-    cel(tr, String(r.jaar)); cel(tr, String(r.dagen)); cel(tr, fmt.m3Heel(r.m3)); cel(tr, fmt.euro(r.euro));
+    cel(tr, String(r.jaar)); cel(tr, String(r.dagen)); cel(tr, fmt.m3Heel(r.m3)); cel(tr, fmt.euro(r.euro), 'alleen-gas');
     cel(tr, fmt.temp(r.temp_gem)); cel(tr, fmt.temp(r.temp_min)); cel(tr, fmt.temp(r.temp_max));
-    cel(tr, fmt.gd(r.graaddagen)); cel(tr, fmt.eff(r.m3_per_graaddag));
+    cel(tr, fmt.gd(r.graaddagen)); cel(tr, fmt.eff(r.m3_per_graaddag), 'alleen-gas');
     cel(tr, r.nacht_pct === null ? '—' : `${Math.round(r.nacht_pct)}%`);
     tbody.append(tr);
   }
@@ -328,6 +385,15 @@ function teken() {
   spreiding($('grafiek-spreiding'), staat.dagen, staat.jaarSpreiding ? Number(staat.jaarSpreiding) : null);
 }
 
+async function metTemperaturen(dagen, regels) {
+  if (!$('in-temperatuur').checked) return dagen;
+  melding('melding-import', `${regels.join('\n')}\nTemperaturen ophalen…`);
+  const t = await vulTemperaturenAan(dagen);
+  if (t.aangevuld) regels.push(`   Temperaturen van ${t.aangevuld} dagen aangevuld (Open-Meteo, ${LOCATIE.naam}).`);
+  if (t.ontbreekt) regels.push(`   ${t.ontbreekt} dagen nog zonder temperatuur${t.fout ? ` (${t.fout})` : ' (recente dagen komen er na een paar dagen bij)'}.`);
+  return t.dagen;
+}
+
 // ---------- gebeurtenissen ----------
 function koppel() {
   for (const t of TABS) $(`tab-${t}`).addEventListener('click', () => kiesTab(t));
@@ -336,6 +402,10 @@ function koppel() {
     if (!knop) return;
     if (knop.dataset.actie === 'voorbeeld') laadVoorbeeld();
     if (knop.dataset.actie === 'naar-gegevens') kiesTab('gegevens');
+  });
+  $('kies-drager').addEventListener('click', (e) => {
+    const knop = e.target.closest('button[data-waarde]');
+    if (knop && heeftData(knop.dataset.waarde)) activeer(knop.dataset.waarde);
   });
   segment('kies-soort', 'soort');
   segment('kies-metriek', 'metriek');
@@ -349,42 +419,79 @@ function koppel() {
     e.target.value = '';
     if (!bestanden.length) return;
     const regels = [];
-    let nieuw = [];
+    const gasDagen = { gewoon: [], aanvullen: [] }; // aanvullen = uit meterstanden, overschrijft geen bestaande dagen
+    const standen = { gas: [], stroom: [] };
+    const namen = { gas: [], stroom: [] };
     let fouten = 0;
-    let gelukt = 0;
     melding('melding-import', `Bezig met inlezen van ${bestanden.length} ${bestanden.length === 1 ? 'bestand' : 'bestanden'}…`);
     for (const bestand of bestanden) {
       try {
         const r = await leesImportBestand(bestand);
-        nieuw = voegSamen(nieuw, r.dagen).dagen;
-        gelukt++;
-        regels.push(`✓ ${r.uitleg}: ${r.dagen.length} ${r.dagen.length === 1 ? 'dag' : 'dagen'} (${r.dagen[0].datum} t/m ${r.dagen[r.dagen.length - 1].datum}).`, ...r.waarschuwingen.map((w) => `   ${w}`));
+        if (r.soort === 'meterstanden') {
+          standen[r.drager].push(...r.standen);
+          namen[r.drager].push(bestand.name);
+          regels.push(`✓ ${r.uitleg}: ${r.standen.length} standen.`);
+        } else {
+          gasDagen.gewoon = voegSamen(gasDagen.gewoon, r.dagen).dagen;
+          namen.gas.push(bestand.name);
+          regels.push(`✓ ${r.uitleg}: ${r.dagen.length} ${r.dagen.length === 1 ? 'dag' : 'dagen'} (${r.dagen[0].datum} t/m ${r.dagen[r.dagen.length - 1].datum}).`, ...r.waarschuwingen.map((w) => `   ${w}`));
+        }
       } catch (fout) {
         fouten++;
         regels.push(`✗ ${bestand.name}: ${fout.message}`);
-        continue;
       }
     }
-    if (!nieuw.length) { melding('melding-import', regels.join('\n'), 'fout'); return; }
-    try {
-      // Voorbeelddata nooit mengen met echte data; anders samenvoegen met wat er al is.
-      const vervang = $('in-vervang').checked || /^Voorbeelddata/.test(staat.bron || '');
-      const basis = vervang ? [] : kaleRijen(staat.dagen);
-      const samen = voegSamen(basis, nieuw);
-      regels.push(vervang
-        ? `Bestaande gegevens vervangen: nu ${samen.dagen.length} dagen.`
-        : `Samengevoegd: ${samen.toegevoegd} nieuwe dagen, ${samen.vervangen} bijgewerkt${samen.behouden ? `, ${samen.behouden} bestaande ${samen.behouden === 1 ? 'dag' : 'dagen'} behouden omdat de nieuwe 0 m³ gaven` : ''}.`);
-      let dagen = samen.dagen;
-      if ($('in-temperatuur').checked) {
-        melding('melding-import', `${regels.join('\n')}\nTemperaturen ophalen…`);
-        const t = await vulTemperaturenAan(dagen);
-        dagen = t.dagen;
-        if (t.aangevuld) regels.push(`Temperaturen van ${t.aangevuld} dagen aangevuld (Open-Meteo, ${LOCATIE.naam}).`);
-        if (t.ontbreekt) regels.push(`${t.ontbreekt} dagen nog zonder temperatuur${t.fout ? ` (${t.fout})` : ' (recente dagen komen er na een paar dagen bij)'}.`);
+    // Meterstanden van alle bestanden samen omzetten, zodat jaargrenzen goed gaan.
+    const stroomNieuw = [];
+    for (const drager of ['gas', 'stroom']) {
+      if (!standen[drager].length) continue;
+      try {
+        const { dagen, meldingen } = standenNaarDagen(standen[drager]);
+        regels.push(`Meterstanden ${drager}: ${dagen.length} dagen berekend (${dagen[0].datum} t/m ${dagen[dagen.length - 1].datum}).`, ...meldingen.map((m) => `   ${m}`));
+        if (drager === 'gas') {
+          gasDagen.aanvullen = dagen.map((d) => ({ datum: d.datum, m3: d.waarden[0], m3_dag: null, m3_nacht: null, euro: null, temp_gem: null, temp_min: null, temp_max: null, geschat_uren: d.geschat ? 1 : 0 }));
+        } else {
+          stroomNieuw.push(...dagen.map((d) => ({ datum: d.datum, kwh_normaal: d.waarden[0] ?? null, kwh_dal: d.waarden[1] ?? null, terug_normaal: d.waarden[2] ?? null, terug_dal: d.waarden[3] ?? null, geschat: d.geschat ? 1 : 0, temp_gem: null, temp_min: null, temp_max: null })));
+        }
+      } catch (fout) {
+        fouten++;
+        regels.push(`✗ Meterstanden ${drager}: ${fout.message}`);
       }
-      const bron = bestanden.length === 1 ? bestanden[0].name.slice(0, 200) : `${gelukt} bestanden, laatst ${new Date().toLocaleDateString('nl-NL')}`;
-      const gecontroleerd = controleerRijen(dagen).dagen;
-      await zetGegevens(gecontroleerd, vervang || !staat.bron ? bron : `${staat.bron.slice(0, 100)} + ${bron}`.slice(0, 200));
+    }
+    if (!gasDagen.gewoon.length && !gasDagen.aanvullen.length && !stroomNieuw.length) { melding('melding-import', regels.join('\n'), 'fout'); return; }
+
+    try {
+      const vervang = $('in-vervang').checked;
+      const bronTekst = (lijst) => (lijst.length === 1 ? lijst[0] : `${lijst.length} bestanden, ${new Date().toLocaleDateString('nl-NL')}`).slice(0, 200);
+      const nieuweBron = (drager, lijst, vervangen) => (vervangen || !staat.data[drager].bron ? bronTekst(lijst) : `${staat.data[drager].bron.slice(0, 100)} + ${bronTekst(lijst)}`.slice(0, 200));
+      let teTonen = staat.drager;
+
+      if (gasDagen.gewoon.length || gasDagen.aanvullen.length) {
+        // Voorbeelddata nooit mengen met echte data.
+        const vervangGas = vervang || /^Voorbeelddata/.test(staat.data.gas.bron || '');
+        let gas = vervangGas ? [] : staat.data.gas.rijen;
+        const s1 = voegSamen(gas, gasDagen.gewoon);
+        const s2 = voegSamen(s1.dagen, gasDagen.aanvullen, { alleenAanvullen: true });
+        gas = s2.dagen;
+        regels.push(`Gas: ${s1.toegevoegd + s2.toegevoegd} nieuwe dagen, ${s1.vervangen} bijgewerkt${s1.behouden ? `, ${s1.behouden} behouden omdat de nieuwe 0 m³ gaven` : ''}${s2.behouden ? `, ${s2.behouden} dagen uit meterstanden overgeslagen omdat er al uurdata was` : ''}.`);
+        gas = await metTemperaturen(gas, regels);
+        await zetDataset('gas', controleer('gas', gas), nieuweBron('gas', namen.gas, vervangGas));
+        teTonen = 'gas';
+      }
+      if (stroomNieuw.length) {
+        let stroom = vervang ? [] : staat.data.stroom.rijen;
+        const s3 = voegSamen(stroom, stroomNieuw);
+        stroom = s3.dagen;
+        regels.push(`Stroom: ${s3.toegevoegd} nieuwe dagen, ${s3.vervangen} bijgewerkt.`);
+        // Temperaturen eerst overnemen van de gasdagen, de rest via Open-Meteo.
+        const gasTemp = new Map(staat.data.gas.rijen.filter((g) => g.temp_gem !== null).map((g) => [g.datum, g]));
+        stroom = stroom.map((d) => (d.temp_gem === null && gasTemp.has(d.datum)
+          ? { ...d, temp_gem: gasTemp.get(d.datum).temp_gem, temp_min: gasTemp.get(d.datum).temp_min, temp_max: gasTemp.get(d.datum).temp_max } : d));
+        stroom = await metTemperaturen(stroom, regels);
+        await zetDataset('stroom', controleer('stroom', stroom), nieuweBron('stroom', namen.stroom, vervang));
+        teTonen = 'stroom';
+      }
+      toonBesteDrager(teTonen);
       melding('melding-import', regels.join('\n'), fouten ? 'let-op' : 'ok');
     } catch (fout) {
       melding('melding-import', `${regels.join('\n')}\nOpslaan mislukt: ${fout.message}`, 'fout');
@@ -392,7 +499,7 @@ function koppel() {
   });
 
   $('knop-backup').addEventListener('click', async () => {
-    if (!staat.dagen.length) { melding('melding-opslag', 'Er zijn nog geen gegevens om te bewaren.', 'let-op'); return; }
+    if (!heeftData('gas') && !heeftData('stroom')) { melding('melding-opslag', 'Er zijn nog geen gegevens om te bewaren.', 'let-op'); return; }
     const blob = await exporteerBackup(opslag);
     const a = el('a');
     a.href = URL.createObjectURL(blob);
@@ -409,11 +516,15 @@ function koppel() {
     try {
       const backup = await leesBackup(bestand);
       const wanneer = backup.gemaakt ? ` van ${new Date(backup.gemaakt).toLocaleString('nl-NL')}` : '';
+      const inhoud = Object.entries(backup.aantallen).map(([d, n]) => `${n} dagen ${d}`).join(' en ');
       // eslint-disable-next-line no-alert
-      if (staat.dagen.length && !window.confirm(`Backup${wanneer} met ${backup.gas_dagen.aantal} dagen terugzetten? Je huidige gegevens in deze browser worden vervangen.`)) return;
-      const { dagen } = controleerRijen(backup.gas_dagen.rijen);
-      await zetGegevens(dagen, backup.gas_dagen.bron);
-      melding('melding-opslag', `Backup teruggezet: ${dagen.length} dagen.`, 'ok');
+      if ((heeftData('gas') || heeftData('stroom')) && !window.confirm(`Backup${wanneer} met ${inhoud} terugzetten? De gegevens die in de backup staan vervangen je huidige gegevens.`)) return;
+      for (const d of Object.values(DRAGERS)) {
+        const ds = backup.datasets[d.dataset];
+        if (ds) await zetDataset(d.naam, ds.rijen, ds.bron);
+      }
+      toonBesteDrager();
+      melding('melding-opslag', `Backup teruggezet: ${inhoud}.`, 'ok');
     } catch (fout) {
       melding('melding-opslag', `Terugzetten mislukt: ${fout.message}`, 'fout');
     }
@@ -423,8 +534,8 @@ function koppel() {
     // eslint-disable-next-line no-alert
     if (!window.confirm(opslag.soort === 'firebase' ? 'Alle gegevens in je cloudopslag wissen? Dit kan niet ongedaan worden gemaakt. Maak eerst een backup als je ze wilt bewaren.' : 'Alle gegevens in deze browser wissen? Dit kan niet ongedaan worden gemaakt. Maak eerst een backup als je ze wilt bewaren.')) return;
     await opslag.wis();
-    staat.dagen = []; staat.bron = null; staat.bijgewerkt = null;
-    toonStatus();
+    for (const d of Object.keys(staat.data)) staat.data[d] = { rijen: [], bron: null, bijgewerkt: null };
+    toonBesteDrager();
     melding('melding-opslag', 'Alle gegevens zijn gewist.', 'ok');
   });
 
@@ -439,15 +550,16 @@ function koppel() {
     melding('melding-opslag', 'Uitgelogd. Je ziet nu de lokale gegevens van deze browser.', 'ok');
   });
   $('knop-lokaal-naar-cloud').addEventListener('click', async () => {
-    const lokaleData = await lokaal.laad();
-    const rijen = lokaleData?.gas_dagen?.rijen;
-    if (!rijen?.length) { melding('melding-opslag', 'Er staan geen lokale gegevens in deze browser.', 'let-op'); return; }
+    const lokaleData = (await lokaal.laad()) || {};
+    const sets = Object.values(DRAGERS).filter((d) => lokaleData[d.dataset]?.rijen?.length);
+    if (!sets.length) { melding('melding-opslag', 'Er staan geen lokale gegevens in deze browser.', 'let-op'); return; }
+    const inhoud = sets.map((d) => `${lokaleData[d.dataset].rijen.length} dagen ${d.naam}`).join(' en ');
     // eslint-disable-next-line no-alert
-    if (staat.dagen.length && !window.confirm(`De ${rijen.length} lokale dagen vervangen je gegevens in de cloud. Doorgaan?`)) return;
+    if ((heeftData('gas') || heeftData('stroom')) && !window.confirm(`De lokale gegevens (${inhoud}) vervangen die in de cloud. Doorgaan?`)) return;
     try {
-      const { dagen } = controleerRijen(rijen);
-      await zetGegevens(dagen, lokaleData.gas_dagen.bron || 'lokaal');
-      melding('melding-opslag', `${dagen.length} dagen naar de cloud gekopieerd.`, 'ok');
+      for (const d of sets) await zetDataset(d.naam, controleer(d.naam, lokaleData[d.dataset].rijen), lokaleData[d.dataset].bron || 'lokaal');
+      toonBesteDrager();
+      melding('melding-opslag', `Naar de cloud gekopieerd: ${inhoud}.`, 'ok');
     } catch (fout) {
       melding('melding-opslag', `Kopiëren mislukt: ${fout.message}`, 'fout');
     }

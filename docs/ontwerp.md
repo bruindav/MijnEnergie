@@ -1,4 +1,4 @@
-<!-- fix-1, bijgewerkt in fix-2 t/m fix-5 -->
+<!-- fix-1, bijgewerkt in fix-2 t/m fix-6 -->
 # Ontwerp MijnEnergie
 
 ## Doel
@@ -46,7 +46,7 @@ Eis (dave, 5-12-2026): geen server op een laptop. Voor dave staat de data in Fir
 - De app praat alleen met een **opslaglaag** met `laad()`, `bewaar(dataset, data)` en `wis()`: `LokaleOpslag` (`opslag.js`) en `FirebaseOpslag` (`firebase.js`).
 - `app/js/firebase-config.js` bevat de web-configuratie van dave's Firebase-project. Die gegevens zijn niet geheim; de beveiliging zit in het inloggen en in de regels. Met `null` werkt een installatie alleen lokaal.
 - Logt iemand anders in, dan weigert Firestore de toegang. De app meldt dat, logt uit en blijft lokaal werken.
-- Indeling in Firestore: `gebruikers/{uid}` (bron, bijgewerkt, jaren) en `gebruikers/{uid}/gas_dagen/{jaar}` (rijen). Per jaar één document, ruim onder de grens van 1 MB.
+- Indeling in Firestore: `gebruikers/{uid}` (`datasets.{naam}`: bron, bijgewerkt, jaren) en `gebruikers/{uid}/{dataset}/{jaar}` (rijen), met dataset `gas_dagen` of `stroom_dagen`. Per jaar één document, ruim onder de grens van 1 MB.
 - **Overzetten:** de knop *Lokale gegevens naar de cloud kopiëren*, of een backup downloaden en terugzetten.
 - **Migratie:** data uit fix-1 (localStorage) wordt bij de eerste start automatisch naar IndexedDB verplaatst.
 
@@ -74,8 +74,10 @@ Eén dataset per energiedrager en resolutie. In fix-1 alleen `gas_dagen`.
 
 Afgeleid in de app (niet opgeslagen): `jaar`, `maand`, `week` (ISO), `graaddagen`.
 
+`stroom_dagen` (fix-6): één rij per dag met `datum`, `kwh_normaal`, `kwh_dal`, `terug_normaal`, `terug_dal`, `geschat` (0/1) en `temp_gem/min/max`. Bron: meterstandenbestanden (zie rekenregels). In de weergave wordt stroom omgezet naar dezelfde velden als gas (verbruik, deel 1/2), zodat alle grafieken en tabellen voor beide dragers werken (`app/js/drager.js`).
+
 Gepland:
-- `stroom_dagen` / `stroom_uren`: kWh levering en teruglevering, dal en piek, kosten (bron: export of P1 via Sparky/Stedin).
+- `stroom_uren`: uurwaarden en kosten (bron: export of P1 via Sparky/Stedin).
 - `gas_uren`: uurwaarden, voor dag/nacht- en uurprofielen.
 - `prijzen`: CBS-tarief per maand, energiebelasting per jaar, dagprijzen (historie van de actuele prijs).
 - `contract`: leverancier, soort (vast/dynamisch), opslag, vaste kosten, van/tot. Zo blijft de geschiedenis bruikbaar na een overstap.
@@ -93,5 +95,6 @@ De repo is publiek. Daarom staat er **geen** eigen verbruiksdata, EAN-code of kl
 | fix-3 | exports van de leverancier (xlsx/csv, meerdere tegelijk) direct in de app inlezen en samenvoegen; temperaturen via Open-Meteo |
 | fix-4 | versiestempel bij publicatie, zodat browsers geen oude bestanden uit de cache gebruiken |
 | fix-5 | jaarkeuze bij de kerncijfers; onvolledig jaar tegen dezelfde periode een jaar eerder |
-| fix-6 | tabblad Gasprijs: kale marktprijs, jouw prijs, vast tarief (CBS of eigen), voordeel; actuele prijs |
+| fix-6 | meterstanden importeren (stroom en gas); stroom als tweede drager in Verbruik, opslag en backup |
+| fix-7 | tabblad Gasprijs: kale marktprijs, jouw prijs, vast tarief (CBS of eigen), voordeel; actuele prijs |
 | later | stroom en P1, historie van dagprijzen, afweging hybride warmtepomp |

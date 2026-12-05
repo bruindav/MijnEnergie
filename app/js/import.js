@@ -1,3 +1,4 @@
+// fix-6: herkent ook meterstanden (OpnameDatum + StandNormaal/StandDal/Teruglevering..., of Gas) voor stroom en gas.
 // fix-3: bestanden van energieleveranciers direct inlezen (Excel .xlsx en .csv).
 // Herkent zelf het formaat:
 //   - dag-CSV van MijnEnergie (kolommen datum, m3, ...)
@@ -11,6 +12,48 @@ import { leesCsv, splitsRegel, getal } from './data.js';
 import { leesXlsx, excelDatum } from './xlsx.js';
 
 const MAX_CSV = 20 * 1024 * 1024;
+
+// fix-6: registers van een meterstandenbestand, herkend aan de kopteksten.
+const STROOM_REGISTERS = [
+  { veld: 'kwh_normaal', test: (k) => /stand/.test(k) && /normaal|hoog|piek|t2/.test(k) && !/terug/.test(k) },
+  { veld: 'kwh_dal', test: (k) => /stand/.test(k) && /dal|laag|t1/.test(k) && !/terug/.test(k) },
+  { veld: 'terug_normaal', test: (k) => /terug/.test(k) && /normaal|hoog|piek|t2/.test(k) },
+  { veld: 'terug_dal', test: (k) => /terug/.test(k) && /dal|laag|t1/.test(k) },
+];
+
+/** Herkent een tabel met meterstanden. Geeft {drager, standen, velden} of null. */
+export function leesMeterstanden(rijen) {
+  const kopIndex = rijen.findIndex((r) => r && r.some((c) => typeof c === 'string' && /opname|stand|teruglevering/i.test(c)));
+  const kop = kopIndex >= 0 ? rijen[kopIndex].map(tekst) : (rijen[0] || []).map(tekst);
+  const datumKol = kop.findIndex((k) => /datum|date/.test(k));
+  if (datumKol < 0) return null;
+  let registers = STROOM_REGISTERS.map((r) => ({ veld: r.veld, kol: kop.findIndex(r.test) })).filter((r) => r.kol >= 0);
+  let drager = 'stroom';
+  if (!registers.length) {
+    const gasKol = kop.findIndex((k, i) => i !== datumKol && /^gas|stand.*gas|gas.*stand|m3|m³/.test(k));
+    const isStanden = kop.some((k) => /opname|stand/.test(k));
+    if (gasKol < 0 || !isStanden) return null;
+    registers = [{ veld: 'm3', kol: gasKol }];
+    drager = 'gas';
+  }
+  const standen = [];
+  for (let i = Math.max(kopIndex, 0) + 1; i < rijen.length; i++) {
+    const r = rijen[i];
+    if (!r) continue;
+    const tijd = leesTijdstip(r[datumKol]);
+    if (!tijd) continue;
+    const waarden = registers.map((reg) => getal(r[reg.kol]) ?? 0);
+    if (waarden.some((w) => w < 0 || w > 1e8)) continue;
+    standen.push({ datum: tijd.datum, waarden });
+  }
+  if (!standen.length) return null;
+  // Cumulatief? Het grootste deel van de opeenvolgende standen mag niet dalen.
+  const gesorteerd = standen.slice().sort((a, b) => a.datum.localeCompare(b.datum));
+  let dalend = 0;
+  for (let i = 1; i < gesorteerd.length; i++) if (gesorteerd[i].waarden[0] < gesorteerd[i - 1].waarden[0]) dalend++;
+  if (dalend > gesorteerd.length * 0.1) return null;
+  return { drager, standen, velden: registers.map((r) => r.veld), kolommen: registers.map((r) => String(rijen[Math.max(kopIndex, 0)][r.kol] ?? '').trim()) };
+}
 const DAG_START = 7;
 const DAG_EINDE = 23;
 
@@ -46,7 +89,7 @@ function kiesKolommen(kop, tijdKolom, voorbeeldTijd) {
   const k = kop.map(tekst);
   const zoek = (goed, fout = null) => k.findIndex((t, i) => i !== tijdKolom && goed.test(t) && !(fout && fout.test(t)));
   if (k.some((t) => /kwh/.test(t)) && !k.some((t) => /m3|m³/.test(t))) {
-    throw new Error('Dit lijkt een bestand met stroomverbruik (kWh). Stroom wordt nog niet ondersteund; dat komt in een volgende versie.');
+    throw new Error('Dit lijkt stroomverbruik per uur of dag (kWh). Dat wordt nog niet ondersteund; meterstanden van stroom wel.');
   }
   let m3 = zoek(/m3|m³|volume/, /€|eur|kost|prijs|tarief/);
   if (m3 < 0) m3 = zoek(/verbruik|gas/, /€|eur|kost|prijs|tarief/);
@@ -154,6 +197,8 @@ export async function leesImportBestand(bestand) {
     // Probeer het blad met de meeste regels eerst.
     for (const blad of bladen.slice().sort((a, b) => b.rijen.length - a.rijen.length)) {
       try {
+        const ms = leesMeterstanden(blad.rijen);
+        if (ms) return { soort: 'meterstanden', ...ms, uitleg: `${naam}: meterstanden ${ms.drager} (${ms.kolommen.join(', ')})` };
         const r = leesTabel(blad.rijen, naam);
         return { ...r, uitleg: `${naam}: Excel, blad "${blad.naam}", ${r.uitleg}` };
       } catch (fout) { laatsteFout = fout; }
@@ -170,7 +215,10 @@ export async function leesImportBestand(bestand) {
       const { dagen, waarschuwingen } = leesCsv(inhoud);
       return { dagen, waarschuwingen, uitleg: `${naam}: dag-CSV van MijnEnergie` };
     }
-    const r = leesTabel(csvNaarRijen(inhoud), naam);
+    const rijen = csvNaarRijen(inhoud);
+    const ms = leesMeterstanden(rijen);
+    if (ms) return { soort: 'meterstanden', ...ms, uitleg: `${naam}: meterstanden ${ms.drager} (${ms.kolommen.join(', ')})` };
+    const r = leesTabel(rijen, naam);
     return { ...r, uitleg: `${naam}: CSV, ${r.uitleg}` };
   }
   throw new Error('onbekend bestandstype. Kies .xlsx of .csv.');
@@ -181,15 +229,17 @@ export async function leesImportBestand(bestand) {
  * nieuwe 0 m³ heeft en de bestaande niet (zoals 1 april 2026 in de overdracht). Ontbrekende
  * temperaturen in de nieuwe dag worden aangevuld uit de bestaande.
  */
-export function voegSamen(bestaand, nieuw) {
+export function voegSamen(bestaand, nieuw, { alleenAanvullen = false } = {}) {
   const per = new Map(bestaand.map((d) => [d.datum, { ...d }]));
   let toegevoegd = 0; let vervangen = 0; let behouden = 0;
   for (const n of nieuw) {
     const oud = per.get(n.datum);
     if (!oud) { per.set(n.datum, { ...n }); toegevoegd++; continue; }
+    if (alleenAanvullen) { behouden++; continue; }
     if (n.m3 === 0 && oud.m3 > 0) { behouden++; continue; }
     const samen = { ...oud, ...n };
     for (const k of ['temp_gem', 'temp_min', 'temp_max', 'm3_dag', 'm3_nacht', 'euro']) {
+      if (!(k in oud)) continue;
       if ((n[k] === null || n[k] === undefined) && oud[k] !== null && oud[k] !== undefined) samen[k] = oud[k];
     }
     per.set(n.datum, samen);

@@ -1,3 +1,4 @@
+// fix-6: geldigeDatum wordt ook door drager.js gebruikt.
 // fix-4: oude leesBestand (alleen .csv) verwijderd; inlezen loopt via import.js.
 // fix-3: splitsRegel en getal worden ook door import.js gebruikt.
 // fix-1: inlezen, controleren en lokaal bewaren van verbruiksdata per dag.
@@ -39,7 +40,7 @@ export function getal(tekst) {
   return Number.isFinite(n) ? n : null;
 }
 
-function geldigeDatum(s) {
+export function geldigeDatum(s) {
   if (!DATUM_RE.test(s)) return false;
   const d = new Date(`${s}T00:00:00Z`);
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
