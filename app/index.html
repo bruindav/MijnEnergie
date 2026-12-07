@@ -8,6 +8,7 @@
 <!-- fix-8: app-icoon (favicon, beginscherm) en webmanifest. -->
 <!-- fix-6: keuze gas/stroom in het tabblad Verbruik; teksten met data-label volgen de gekozen drager. -->
 <!-- fix-5: jaarkeuze bij de kerncijfers. -->
+<!-- fix-18: Simulatie heeft twee onderdelen: hybride warmtepomp en zonnepanelen (opwek per uur naast eigen verbruik). -->
 <!-- fix-17: tabblad Simulatie (hybride warmtepomp: kosten en terugverdientijd); warm water/koken en stroomprijs instelbaar. -->
 <!-- fix-16: voettekst toont het fixnummer; de uitleg over graaddagen staat nu bij de graaddagen zelf. -->
 <!-- fix-4: versienummer in de voettekst; bij publicatie krijgen CSS/JS een ?v=-stempel tegen oude caches. -->
@@ -351,6 +352,14 @@
 
   <!-- ===================== Simulatie (fix-17) ===================== -->
   <section id="paneel-simulatie" role="tabpanel" aria-labelledby="tab-simulatie" hidden>
+    <!-- fix-18: keuze tussen de simulaties -->
+    <div class="bar">
+      <div class="seg groot" role="group" aria-label="Wat wil je simuleren?" id="kies-simsoort">
+        <button type="button" data-waarde="wp" class="aan" aria-pressed="true">Hybride warmtepomp</button>
+        <button type="button" data-waarde="zon" aria-pressed="false">Zonnepanelen</button>
+      </div>
+    </div>
+    <div id="sim-wp">
     <div class="card leeg" id="sim-geen-data" hidden>
       <h2>Nog geen gasverbruik</h2>
       <p>Voor de simulatie is je gasverbruik per dag nodig. Laad het in via <b>Gegevens</b>.</p>
@@ -438,6 +447,121 @@
         </div>
       </details>
       <p class="muted" id="sim-noot"></p>
+    </div>
+    </div><!-- /sim-wp -->
+
+    <!-- ===================== fix-18: Zonnepanelen ===================== -->
+    <div id="sim-zon" hidden>
+      <div class="card leeg" id="zon-geen-data" hidden>
+        <h2>Nog geen stroomverbruik</h2>
+        <p>Voor deze simulatie is je stroomverbruik per dag nodig (meterstanden of een export). Laad het in via <b>Gegevens</b>.</p>
+        <div class="bar"><button type="button" class="knop primair" data-actie="naar-gegevens">Gegevens inladen</button></div>
+      </div>
+      <div id="zon-met-data" hidden>
+        <div class="card">
+          <h2>Zonnepanelen</h2>
+          <p class="muted">Zouden zonnepanelen renderen bij jouw stroomverbruik? De app legt per uur de opwek naast je verbruik. Wat je op dat uur zelf gebruikt, hoef je niet in te kopen; de rest lever je terug. 's Avonds en 's nachts is er geen zon en in de winter veel minder.</p>
+          <form class="kosten-velden" id="zon-form">
+            <fieldset><legend>Panelen</legend>
+              <div class="rij">
+                <label>Aantal panelen<input type="number" data-zon="aantal" min="1" max="200" step="1"></label>
+                <label>Wattpiek per paneel (Wp)<input type="number" data-zon="wp" min="50" max="1000" step="5"></label>
+              </div>
+              <label>Richting<select data-zon="richting" id="kies-zonrichting"></select></label>
+              <label>Hellingshoek (graden, 0 = plat)<input type="number" data-zon="helling" min="0" max="90" step="1"></label>
+              <p class="muted klein" id="zon-kwp"></p>
+            </fieldset>
+            <fieldset><legend>Opbrengst</legend>
+              <label>Systeemverlies (%)<input type="number" data-zon="verlies" min="0" max="50" step="1"></label>
+              <label>Degradatie (% per jaar)<input type="number" data-zon="degradatie" min="0" max="3" step="0.1"></label>
+              <label>Weer<select data-zon="weer"><option value="echt">Werkelijk weer</option><option value="gemiddeld">Gemiddeld jaar</option></select></label>
+              <p class="muted klein">Systeemverlies: omvormer, kabels, vuil en warmte (gangbaar 10 tot 15%).</p>
+            </fieldset>
+            <fieldset><legend>Jouw verbruik per uur</legend>
+              <label>Patroon over de dag<select data-zon="profiel" id="kies-zonprofiel"></select></label>
+              <label>Periode<select id="kies-zonperiode" aria-label="Periode waarmee de simulatie rekent"></select></label>
+              <p class="muted klein">Je meter geeft verbruik per dag (normaal en dal). De app verdeelt dat over de uren: normaal over 7 tot 23 uur op werkdagen, dal over de nacht en het weekend, volgens het gekozen patroon.</p>
+            </fieldset>
+            <fieldset><legend>Kosten en opbrengst</legend>
+              <label>Aanschaf en installatie (€)<input type="number" data-zon="investering" min="0" max="200000" step="50"></label>
+              <label>Onderhoud en reservering per jaar (€)<input type="number" data-zon="onderhoud" min="0" max="5000" step="5"></label>
+              <label>Levensduur (jaar)<input type="number" data-zon="levensduur" min="5" max="40" step="1"></label>
+              <label>Stroomprijs (€ per kWh, alles incl.; leeg = uit je contract)<input type="number" data-zon="stroomPrijs" data-leeg="ja" min="0" max="5" step="0.001"></label>
+            </fieldset>
+            <fieldset><legend>Terugleveren vanaf 2027</legend>
+              <label>Terugleververgoeding (€ per kWh)<input type="number" data-zon="vergoeding" min="0" max="1" step="0.001"></label>
+              <label>Terugleverkosten (€ per kWh)<input type="number" data-zon="terugkosten" min="0" max="1" step="0.001"></label>
+              <p class="muted klein">Per 1 januari 2027 stopt de salderingsregeling. Teruggeleverde stroom levert dan alleen de vergoeding van je leverancier op, min de terugleverkosten. Voor 2027 noemen leveranciers ongeveer 6 tot 7 cent vergoeding en 4,5 tot 6,5 cent kosten.</p>
+            </fieldset>
+          </form>
+          <p class="melding" id="melding-zon" role="status" aria-live="polite"></p>
+        </div>
+
+        <div class="tiles" id="zon-tegels"></div>
+        <p class="muted" id="zon-samenvatting"></p>
+
+        <details class="card fold" open>
+          <summary><h2>Een gemiddelde dag</h2></summary>
+          <p class="muted">Per uur: wat je verbruikt en wat de panelen opwekken. Groen gebruik je direct zelf, blauw haal je nog van het net, geel lever je terug.</p>
+          <div class="bar">
+            <div class="seg" role="group" aria-label="Seizoen" id="kies-seizoen">
+              <button type="button" data-waarde="winter">Winter</button>
+              <button type="button" data-waarde="lente">Lente</button>
+              <button type="button" data-waarde="zomer" class="aan" aria-pressed="true">Zomer</button>
+              <button type="button" data-waarde="herfst">Herfst</button>
+            </div>
+          </div>
+          <div class="chart" id="grafiek-zondag"></div>
+          <div class="legend">
+            <span><i class="sw sw-zoneigen"></i>Direct zelf gebruikt</span>
+            <span><i class="sw sw-zonnet"></i>Van het net</span>
+            <span><i class="sw sw-zonterug"></i>Teruggeleverd</span>
+          </div>
+          <p class="muted" id="zon-dag-uitleg"></p>
+        </details>
+
+        <details class="card fold" open>
+          <summary><h2>Per maand</h2></summary>
+          <div class="chart" id="grafiek-zonmaand"></div>
+          <div class="legend">
+            <span><i class="sw sw-zoneigen"></i>Direct zelf gebruikt</span>
+            <span><i class="sw sw-zonnet"></i>Van het net</span>
+            <span><i class="sw sw-zonterug"></i>Teruggeleverd</span>
+          </div>
+        </details>
+
+        <details class="card fold" open id="zon-varianten">
+          <summary><h2>Varianten vergelijken</h2></summary>
+          <p class="muted">Bewaar panelen, richting, investering en onderhoud onder een naam en vergelijk ze. Periode, verbruikspatroon, prijzen en terugleveren gelden voor alle varianten.</p>
+          <form class="bar" id="variant-form">
+            <input type="text" id="in-variantnaam" maxlength="40" placeholder="Naam, bijv. 10 panelen zuid" aria-label="Naam van de variant" required>
+            <button type="submit" class="knop">Huidige instellingen bewaren als variant</button>
+          </form>
+          <div class="tw">
+            <table id="tabel-varianten">
+              <thead><tr><th>Variant</th><th>Panelen</th><th>Opwek kWh/jaar</th><th>Direct gebruikt</th><th>Besparing/jaar</th><th>Investering</th><th class="totaal">Terugverdientijd</th><th></th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </details>
+
+        <details class="card fold" open>
+          <summary><h2>Terugverdienen</h2></summary>
+          <p class="muted">Saldo van je investering per jaar zonder saldering, met de degradatie van de panelen en de prijzen van de gekozen periode.</p>
+          <div class="chart" id="grafiek-zonterug"></div>
+        </details>
+
+        <details class="card fold">
+          <summary><h2>Tabel per maand</h2></summary>
+          <div class="tw">
+            <table id="tabel-zon">
+              <thead><tr><th>Maand</th><th>Verbruik (kWh)</th><th>Opwek (kWh)</th><th>Direct gebruikt</th><th>Teruggeleverd</th><th>Van het net</th><th class="totaal">Besparing</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+        </details>
+        <p class="muted" id="zon-noot"></p>
+      </div>
     </div>
   </section>
 

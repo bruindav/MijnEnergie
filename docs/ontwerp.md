@@ -1,4 +1,4 @@
-<!-- fix-1, bijgewerkt in fix-2 t/m fix-17 -->
+<!-- fix-1, bijgewerkt in fix-2 t/m fix-18 -->
 # Ontwerp MijnEnergie
 
 ## Doel
@@ -108,4 +108,5 @@ De repo is publiek. Daarom staat er **geen** eigen verbruiksdata, EAN-code of kl
 | fix-15 | contracten per periode per adres (leverancier, vast/dynamisch, tarieven, vaste leveringskosten), netbeheer per netbeheerder en jaar uit een tabel |
 | fix-16 | voettekst met fixnummer; uitleg graaddagen en m³ per graaddag via info-knop |
 | fix-17 | tabblad Simulatie: hybride warmtepomp met instelbare gasbesparing, SCOP en investering; kosten nu vs met warmtepomp en terugverdientijd |
-| later | P1, historie van dagprijzen, meer scenario's in Simulatie (volledige warmtepomp, zonnepanelen, ander contract) |
+| fix-18 | Simulatie: zonnepanelen. Aantal, Wp, richting, helling, verlies en degradatie instelbaar; opwek per uur (werkelijk weer via Open-Meteo of gemiddeld jaar) naast het geschatte eigen verbruik per uur; direct gebruikt vs teruggeleverd per seizoensdag en per maand; besparing zonder saldering (vanaf 2027) en met saldering; varianten vergelijken; terugverdientijd met degradatie |
+| later | P1 (verbruik per uur/kwartier), thuisbatterij in de zonnesimulatie, historie van dagprijzen, meer scenario's (volledige warmtepomp, ander contract) |

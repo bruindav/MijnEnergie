@@ -1,4 +1,4 @@
-<!-- fix-1, bijgewerkt in fix-5, fix-6, fix-9, fix-12, fix-13, fix-14, fix-15 en fix-17 -->
+<!-- fix-1, bijgewerkt in fix-5, fix-6, fix-9, fix-12, fix-13, fix-14, fix-15, fix-17 en fix-18 -->
 # Rekenregels
 
 Overgenomen uit het eerdere gasdashboard. De app en de scripts volgen deze regels.
@@ -56,6 +56,19 @@ Tabblad Simulatie. Rekent met de gekozen periode (laatste 12 maanden met gasdata
 - **Per jaar:** totaal over de periode × 365 ÷ dagen met gasdata.
 - **Terugverdientijd:** (investering − subsidie) ÷ (besparing per jaar − extra onderhoud per jaar). Geen terugverdientijd als dat ≤ 0 is.
 - Niet meegenomen: prijsstijgingen, het einde van de salderingsregeling (2027), verandering van de ISDE-subsidie. De instellingen staan alleen in de browser (localStorage), zonder verbruiksdata.
+
+## Simulatie: zonnepanelen (fix-18)
+Tabblad Simulatie, keuze Zonnepanelen. Rekent per dag met stroomdata in de gekozen periode (laatste 12 maanden of een kalenderjaar) en per klokuur.
+- **Vermogen:** aantal panelen × Wp per paneel. Oost-west = de helft van de panelen naar oost (−90°), de helft naar west (+90°).
+- **Opwek per uur (werkelijk weer):** instraling op het paneelvlak (`global_tilted_irradiance`, W/m², gemiddelde over het voorgaande uur) van Open-Meteo voor de weerlocatie van het adres, met de ingestelde helling en richting. kWh = W/m² ÷ 1000 × kWp × (1 − systeemverlies). Alleen coördinaten (0,01°), periode, helling en richting gaan naar Open-Meteo.
+- **Opwek per uur (gemiddeld jaar, en voor dagen zonder weerdata):** maandopbrengst voor Midden-Nederland bij zuid 35° (ongeveer 960 kWh per kWp per jaar, inclusief 14% verlies; afgerond naar PVGIS/KNMI De Bilt), verdeeld over de uren met de zonnestand (heldere-hemelinstraling, 45% direct en 55% diffuus licht). Een andere richting of helling verandert de opbrengst naar rato van de berekende instraling op dat vlak.
+- **Verbruik per uur:** de meter geeft verbruik per dag. Normaal (werkdagen 7-23 uur) en dal (nacht en weekend) worden elk over hun eigen uren verdeeld met een uurprofiel: gemiddeld gezin (benadert NEDU E1), veel overdag thuis, of vooral 's avonds. Ontbreekt een register, dan wordt het totaal over alle uren verdeeld.
+- **Per uur:** direct zelf gebruikt = min(verbruik, opwek); teruggeleverd = opwek − direct gebruikt; van het net = verbruik − direct gebruikt.
+- **Waarde:** direct gebruikte kWh × stroomprijs van die dag (eigen prijs, of zoals bij de warmtepomp: leveringstarief uit het contract + energiebelasting + btw). Vanaf 2027 (geen saldering): teruggeleverde kWh × (terugleververgoeding − terugleverkosten). Ter vergelijking met saldering (t/m 2026): teruglevering tot de hoeveelheid die je nog van het net haalt tegen de stroomprijs, de rest tegen de vergoeding, min terugleverkosten.
+- **Per jaar:** per kalendermaand opgeschaald naar een volle maand; ontbreken maanden, dan omgerekend naar 12 maanden. Een gat in de data telt dus niet als een maand zonder verbruik.
+- **Terugverdienen:** saldo jaar n = −investering + Σ (besparing × (1 − degradatie)^(jaar−1) − onderhoud). De terugverdientijd is het moment waarop het saldo 0 wordt, over de ingestelde levensduur.
+- **Varianten:** aantal, Wp, richting, helling, verlies, investering en onderhoud per variant (maximaal 8, in localStorage). Periode, verbruikspatroon, prijzen en terugleveren gelden voor alle varianten.
+- Niet meegenomen: thuisbatterij, schaduw, prijsstijgingen, temperatuureffect apart (zit in het systeemverlies). Bevat de stroomdata al teruglevering, dan is het gemeten verbruik al lager door eigen opwek; de app meldt dat.
 
 ## Bekende beperkingen
 - Het prijsplafond van 2023 (€1,45/m³ tot 1.200 m³) zit niet in de vergelijking, dus het voordeel over 2023 is waarschijnlijk iets overschat.
