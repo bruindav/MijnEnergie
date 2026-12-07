@@ -8,6 +8,7 @@
 <!-- fix-8: app-icoon (favicon, beginscherm) en webmanifest. -->
 <!-- fix-6: keuze gas/stroom in het tabblad Verbruik; teksten met data-label volgen de gekozen drager. -->
 <!-- fix-5: jaarkeuze bij de kerncijfers. -->
+<!-- fix-18: kosten per maand bij de warmtepomp gesplitst in gas en stroom. -->
 <!-- fix-18: Simulatie heeft twee onderdelen: hybride warmtepomp en zonnepanelen (opwek per uur naast eigen verbruik). -->
 <!-- fix-17: tabblad Simulatie (hybride warmtepomp: kosten en terugverdientijd); warm water/koken en stroomprijs instelbaar. -->
 <!-- fix-16: voettekst toont het fixnummer; de uitleg over graaddagen staat nu bij de graaddagen zelf. -->
@@ -426,8 +427,10 @@
         <summary><h2>Kosten per maand</h2></summary>
         <div class="chart" id="grafiek-sim"></div>
         <div class="legend">
-          <span><i class="sw sw-simnu"></i>Nu (gas en stroom)</span>
-          <span><i class="sw sw-simnieuw"></i>Met hybride warmtepomp</span>
+          <span><i class="sw sw-simgas"></i>Gas</span>
+          <span><i class="sw sw-simstroom"></i>Stroom</span>
+          <span><i class="sw sw-simnu"></i>Linker staaf, licht: nu</span>
+          <span><i class="sw sw-simnieuw"></i>Rechter staaf, vol: met hybride warmtepomp</span>
         </div>
       </details>
 

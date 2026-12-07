@@ -244,9 +244,10 @@ h3.sub { font-size: 0.95rem; margin: 18px 0 4px; }
 }
 
 /* fix-17: Simulatie */
-.balk.sim-nu { fill: var(--serie-1); }
-.balk.sim-nieuw { fill: var(--serie-3); }
-.sw-simnu { background: var(--serie-1); } .sw-simnieuw { background: var(--serie-3); }
+.sim-gas { fill: var(--gas); } .sim-stroom { fill: var(--serie-4); } /* fix-18: gas en stroom apart */
+.segment.sim-nu { fill-opacity: 0.45; } /* fix-18: lichte staaf = nu, volle staaf = met warmtepomp */
+.sw-simgas { background: var(--gas); } .sw-simstroom { background: var(--serie-4); }
+.sw-simnu { background: var(--tekst-2); opacity: 0.45; } .sw-simnieuw { background: var(--tekst-2); }
 .sim-lijn { stroke: var(--serie-3); }
 .sim-punt { fill: var(--serie-3); stroke: var(--panel); stroke-width: 2; }
 #sim-form select { font: inherit; padding: 6px 8px; border: 1px solid var(--rand); border-radius: 8px; background: var(--panel); color: var(--tekst); width: 100%; }

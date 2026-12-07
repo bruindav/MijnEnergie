@@ -1,4 +1,4 @@
-// fix-18: gestapelde staven voor zonnepanelen (van het net, direct gebruikt, teruggeleverd) per uur of per maand.
+// fix-18: kosten simulatie warmtepomp gesplitst in gas en stroom (kleur); gestapelde staven voor zonnepanelen (van het net, direct gebruikt, teruggeleverd) per uur of per maand.
 // fix-17: grafieken voor het tabblad Simulatie (kosten nu en met warmtepomp, terugverdienen).
 // fix-9: prijsgrafieken voor het tabblad Gasprijs; tijd-as gedeeld via tijdAs().
 // fix-7: maandletter (j f m a m j j a s o n d) in elke staaf bij de weergave per maand.
@@ -459,22 +459,29 @@ export function simulatieStaven(container, rijen) {
     .attr('role', 'img').attr('aria-label', 'Kosten per maand nu en met hybride warmtepomp');
   const x = d3.scaleBand().domain(rijen.map((r) => r.sleutel)).range([m.l, breedte - m.r]).paddingInner(0.25);
   const sub = d3.scaleBand().domain(['nu', 'nieuw']).range([0, x.bandwidth()]).paddingInner(0.12);
-  const laag = Math.min(0, d3.min(rijen, (r) => Math.min(r.nu, r.nieuw)));
-  const hoog = d3.max(rijen, (r) => Math.max(r.nu, r.nieuw));
+  // fix-18: elke staaf gesplitst in gas (onder) en stroom (erboven; negatief, bijv. door de vermindering energiebelasting, onder de nul).
+  const delen = (r, veld) => { const gas = veld === 'nu' ? r.gasNu : r.gasNieuw; return { gas, stroom: r[veld] - gas }; };
+  const laag = Math.min(0, d3.min(rijen, (r) => Math.min(delen(r, 'nu').stroom, delen(r, 'nieuw').stroom)));
+  const hoog = d3.max(rijen, (r) => Math.max(...['nu', 'nieuw'].map((v) => { const d = delen(r, v); return d.gas + Math.max(0, d.stroom); })));
   const y = d3.scaleLinear().domain([laag, hoog || 1]).nice().range([h - m.b, m.t]);
   svg.append('g').attr('class', 'as as-y').attr('transform', `translate(${m.l},0)`)
     .call(d3.axisLeft(y).ticks(5).tickSize(-(breedte - m.l - m.r)).tickFormat((v) => nl.format('$,.0f')(v)))
     .call((g) => g.select('.domain').remove());
   svg.append('text').attr('class', 'as-titel').attr('x', m.l).attr('y', m.t - 5).text('€ per maand');
-  const bw = sub.bandwidth(); const rr = Math.min(4, bw / 2);
-  const balk = (x0, w, v) => {
-    const y0 = y(0); const y1 = y(v); const hh = Math.abs(y0 - y1); const r = Math.min(rr, hh); const s = y1 < y0 ? 1 : -1;
-    return `M${x0},${y0}V${y1 + s * r}Q${x0},${y1} ${x0 + r},${y1}H${x0 + w - r}Q${x0 + w},${y1} ${x0 + w},${y1 + s * r}V${y0}Z`;
-  };
-  for (const [veld, klasse] of [['nu', 'sim-nu'], ['nieuw', 'sim-nieuw']]) {
-    svg.append('g').selectAll('path').data(rijen).join('path').attr('class', `balk ${klasse}`)
-      .attr('d', (r) => balk(x(r.sleutel) + sub(veld), bw, r[veld]));
+  const bw = sub.bandwidth();
+  const segmenten = [];
+  for (const r of rijen) {
+    for (const veld of ['nu', 'nieuw']) {
+      const { gas, stroom } = delen(r, veld);
+      const x0 = x(r.sleutel) + sub(veld);
+      segmenten.push({ x0, van: 0, tot: Math.max(0, gas), klasse: `sim-gas sim-${veld}` });
+      segmenten.push({ x0, van: stroom >= 0 ? Math.max(0, gas) : stroom, tot: stroom >= 0 ? Math.max(0, gas) + stroom : 0, klasse: `sim-stroom sim-${veld}` });
+    }
   }
+  svg.append('g').selectAll('rect').data(segmenten.filter((g) => Math.abs(y(g.van) - y(g.tot)) > 0.5)).join('rect')
+    .attr('class', (g) => `segment ${g.klasse}`)
+    .attr('x', (g) => g.x0).attr('width', bw)
+    .attr('y', (g) => y(g.tot)).attr('height', (g) => y(g.van) - y(g.tot));
   svg.append('line').attr('class', 'nul-lijn').attr('x1', m.l).attr('x2', breedte - m.r).attr('y1', y(0)).attr('y2', y(0));
   const { tickWaarden, kortLabel } = tijdAs(rijen, 'maand', breedte);
   svg.append('g').attr('class', 'as as-x').attr('transform', `translate(0,${h - m.b})`)
@@ -487,7 +494,8 @@ export function simulatieStaven(container, rijen) {
     .attr('y', m.t).attr('height', h - m.t - m.b)
     .on('mousemove', (event, r) => {
       markering.attr('x', x(r.sleutel)).style('opacity', 1);
-      toonTip(event, [[periodeLabel(r.sleutel, 'maand')], ['Nu', fmt.euro(r.nu)], ['Met warmtepomp', fmt.euro(r.nieuw)],
+      toonTip(event, [[periodeLabel(r.sleutel, 'maand')], ['Nu', `${fmt.euro(r.nu)} (gas ${fmt.euro(r.gasNu)}, stroom ${fmt.euro(r.nu - r.gasNu)})`],
+        ['Met warmtepomp', `${fmt.euro(r.nieuw)} (gas ${fmt.euro(r.gasNieuw)}, stroom ${fmt.euro(r.nieuw - r.gasNieuw)})`],
         ['Gas', `${fmt.m3Heel(r.m3Nu)} → ${fmt.m3Heel(r.m3Nieuw)} m³`], ['Extra stroom', `${fmt.m3Heel(r.extraKwh)} kWh (${fmt.euro(r.extraStroom)})`],
         ['Verschil', `${r.verschil >= 0 ? '−' : '+'}${fmt.euro(Math.abs(r.verschil))}`]]);
     })
