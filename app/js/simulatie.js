@@ -1,5 +1,5 @@
 // fix-17: tabblad Simulatie: wat kost energie met een hybride warmtepomp en hoe snel verdien je die terug?
-// fix-17 (3): stroomverbruik via SCOP of kWh per jaar; types vergelijken (vergelijkTypes).
+// fix-17 (3): stroomverbruik via SCOP of kWh per jaar; types vergelijken.
 // fix-17 (2): besparing alleen op stookgas; warm water en koken (basis) instelbaar, eigen stroomprijs mogelijk.
 // Rekent met het eigen verbruik en de contracten van het adres (kosten.js); zie docs/rekenregels.md, "Simulatie".
 import { kostenPerMaand, stroomPrijsPerKwh } from './kosten.js';
