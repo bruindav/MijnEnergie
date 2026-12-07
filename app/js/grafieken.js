@@ -1,3 +1,4 @@
+// fix-17: grafieken voor het tabblad Simulatie (kosten nu en met warmtepomp, terugverdienen).
 // fix-9: prijsgrafieken voor het tabblad Gasprijs; tijd-as gedeeld via tijdAs().
 // fix-7: maandletter (j f m a m j j a s o n d) in elke staaf bij de weergave per maand.
 // fix-6: labels (eenheid, naam) volgen de gekozen energiedrager via zetDrager().
@@ -15,6 +16,7 @@ export const fmt = {
   temp: (v) => (v === null ? '—' : `${nl.format('.1f')(v)} °C`),
   gd: (v) => (v === null ? '—' : nl.format(',.0f')(v)),
   eff: (v) => (v === null ? '—' : nl.format('.3f')(v)),
+  jaren: (v) => (v === null ? '—' : nl.format('.1f')(v)), // fix-17
   pct: (v) => (v === null ? '—' : `${v > 0 ? '+' : ''}${nl.format('.1f')(v)}%`),
 };
 
@@ -441,4 +443,91 @@ export function kostenStaven(container, rijen, onderdelen, { metVast = true } = 
       toonTip(event, regels);
     })
     .on('mouseleave', () => { markering.style('opacity', 0); verbergTip(); });
+}
+
+// ---------- fix-17: Simulatie ----------
+/** Twee staven per maand: kosten nu en met warmtepomp. Eén y-as in euro's. */
+export function simulatieStaven(container, rijen) {
+  const root = d3.select(container);
+  root.selectAll('*').remove();
+  if (!rijen.length) { leeg(container, 'Geen gegevens voor deze periode.'); return; }
+  const { breedte } = maat(container);
+  const h = 260;
+  const m = { l: 56, r: 12, t: 16, b: 28 };
+  const svg = root.append('svg').attr('viewBox', `0 0 ${breedte} ${h}`).attr('width', '100%')
+    .attr('role', 'img').attr('aria-label', 'Kosten per maand nu en met hybride warmtepomp');
+  const x = d3.scaleBand().domain(rijen.map((r) => r.sleutel)).range([m.l, breedte - m.r]).paddingInner(0.25);
+  const sub = d3.scaleBand().domain(['nu', 'nieuw']).range([0, x.bandwidth()]).paddingInner(0.12);
+  const laag = Math.min(0, d3.min(rijen, (r) => Math.min(r.nu, r.nieuw)));
+  const hoog = d3.max(rijen, (r) => Math.max(r.nu, r.nieuw));
+  const y = d3.scaleLinear().domain([laag, hoog || 1]).nice().range([h - m.b, m.t]);
+  svg.append('g').attr('class', 'as as-y').attr('transform', `translate(${m.l},0)`)
+    .call(d3.axisLeft(y).ticks(5).tickSize(-(breedte - m.l - m.r)).tickFormat((v) => nl.format('$,.0f')(v)))
+    .call((g) => g.select('.domain').remove());
+  svg.append('text').attr('class', 'as-titel').attr('x', m.l).attr('y', m.t - 5).text('€ per maand');
+  const bw = sub.bandwidth(); const rr = Math.min(4, bw / 2);
+  const balk = (x0, w, v) => {
+    const y0 = y(0); const y1 = y(v); const hh = Math.abs(y0 - y1); const r = Math.min(rr, hh); const s = y1 < y0 ? 1 : -1;
+    return `M${x0},${y0}V${y1 + s * r}Q${x0},${y1} ${x0 + r},${y1}H${x0 + w - r}Q${x0 + w},${y1} ${x0 + w},${y1 + s * r}V${y0}Z`;
+  };
+  for (const [veld, klasse] of [['nu', 'sim-nu'], ['nieuw', 'sim-nieuw']]) {
+    svg.append('g').selectAll('path').data(rijen).join('path').attr('class', `balk ${klasse}`)
+      .attr('d', (r) => balk(x(r.sleutel) + sub(veld), bw, r[veld]));
+  }
+  svg.append('line').attr('class', 'nul-lijn').attr('x1', m.l).attr('x2', breedte - m.r).attr('y1', y(0)).attr('y2', y(0));
+  const { tickWaarden, kortLabel } = tijdAs(rijen, 'maand', breedte);
+  svg.append('g').attr('class', 'as as-x').attr('transform', `translate(0,${h - m.b})`)
+    .call(d3.axisBottom(x).tickValues(tickWaarden).tickFormat(kortLabel).tickSizeOuter(0))
+    .call((g) => g.select('.domain').remove());
+  const markering = svg.append('rect').attr('class', 'hover-kolom').attr('y', m.t)
+    .attr('height', h - m.t - m.b).attr('width', x.bandwidth()).style('opacity', 0);
+  svg.append('g').selectAll('rect').data(rijen).join('rect').attr('class', 'raak')
+    .attr('x', (r) => x(r.sleutel) - x.step() * x.paddingInner() / 2).attr('width', x.step())
+    .attr('y', m.t).attr('height', h - m.t - m.b)
+    .on('mousemove', (event, r) => {
+      markering.attr('x', x(r.sleutel)).style('opacity', 1);
+      toonTip(event, [[periodeLabel(r.sleutel, 'maand')], ['Nu', fmt.euro(r.nu)], ['Met warmtepomp', fmt.euro(r.nieuw)],
+        ['Gas', `${fmt.m3Heel(r.m3Nu)} → ${fmt.m3Heel(r.m3Nieuw)} m³`], ['Extra stroom', `${fmt.m3Heel(r.extraKwh)} kWh (${fmt.euro(r.extraStroom)})`],
+        ['Verschil', `${r.verschil >= 0 ? '−' : '+'}${fmt.euro(Math.abs(r.verschil))}`]]);
+    })
+    .on('mouseleave', () => { markering.style('opacity', 0); verbergTip(); });
+}
+
+/** Cumulatief saldo na de investering per jaar; de lijn kruist de nul bij de terugverdientijd. */
+export function terugverdienGrafiek(container, punten, terugverdientijd) {
+  const root = d3.select(container);
+  root.selectAll('*').remove();
+  if (!punten.length) { leeg(container, 'Geen gegevens.'); return; }
+  const { breedte } = maat(container);
+  const h = 220;
+  const m = { l: 64, r: 16, t: 16, b: 32 };
+  const svg = root.append('svg').attr('viewBox', `0 0 ${breedte} ${h}`).attr('width', '100%')
+    .attr('role', 'img').attr('aria-label', 'Saldo van de investering per jaar');
+  const x = d3.scaleLinear().domain([0, punten[punten.length - 1].jaar]).range([m.l, breedte - m.r]);
+  const ext = d3.extent(punten, (p) => p.saldo);
+  const y = d3.scaleLinear().domain([Math.min(0, ext[0]), Math.max(0, ext[1])]).nice().range([h - m.b, m.t]);
+  svg.append('g').attr('class', 'as as-y').attr('transform', `translate(${m.l},0)`)
+    .call(d3.axisLeft(y).ticks(5).tickSize(-(breedte - m.l - m.r)).tickFormat((v) => nl.format('$,.0f')(v)))
+    .call((g) => g.select('.domain').remove());
+  svg.append('text').attr('class', 'as-titel').attr('x', m.l).attr('y', m.t - 5).text('€ saldo');
+  svg.append('g').attr('class', 'as as-x').attr('transform', `translate(0,${h - m.b})`)
+    .call(d3.axisBottom(x).ticks(Math.min(punten.length - 1, Math.floor(breedte / 60))).tickFormat((v) => `${v} j`).tickSizeOuter(0))
+    .call((g) => g.select('.domain').remove());
+  svg.append('line').attr('class', 'nul-lijn').attr('x1', m.l).attr('x2', breedte - m.r).attr('y1', y(0)).attr('y2', y(0));
+  svg.append('path').datum(punten).attr('class', 'lijn sim-lijn').attr('d', d3.line().x((p) => x(p.jaar)).y((p) => y(p.saldo)));
+  if (terugverdientijd !== null && terugverdientijd <= punten[punten.length - 1].jaar) {
+    svg.append('circle').attr('class', 'sim-punt').attr('r', 5).attr('cx', x(terugverdientijd)).attr('cy', y(0));
+    svg.append('text').attr('class', 'lijn-label').attr('x', x(terugverdientijd)).attr('y', y(0) - 10)
+      .attr('text-anchor', terugverdientijd > punten[punten.length - 1].jaar * 0.8 ? 'end' : 'middle')
+      .text(`terugverdiend na ${nl.format('.1f')(terugverdientijd)} jaar`);
+  }
+  const lijn = svg.append('line').attr('class', 'hover-lijn').attr('y1', m.t).attr('y2', h - m.b).style('opacity', 0);
+  const stap = x(1) - x(0);
+  svg.append('g').selectAll('rect').data(punten).join('rect').attr('class', 'raak')
+    .attr('x', (p) => x(p.jaar) - stap / 2).attr('width', stap).attr('y', m.t).attr('height', h - m.t - m.b)
+    .on('mousemove', (event, p) => {
+      lijn.attr('x1', x(p.jaar)).attr('x2', x(p.jaar)).style('opacity', 1);
+      toonTip(event, [[p.jaar === 0 ? 'Bij aanschaf' : `Na ${p.jaar} jaar`], [p.saldo >= 0 ? 'Verdiend' : 'Nog terug te verdienen', fmt.euro(Math.abs(p.saldo))]]);
+    })
+    .on('mouseleave', () => { lijn.style('opacity', 0); verbergTip(); });
 }

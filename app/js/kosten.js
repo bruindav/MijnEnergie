@@ -1,3 +1,4 @@
+// fix-17: stroomprijs per extra kWh voor het tabblad Simulatie (stroomPrijsPerKwh).
 // fix-15: kosten per contractperiode, netbeheer en leverancierstabel.
 // fix-14 (contracten en netbeheer: fix-15): kostenopbouw per maand voor het tabblad Kosten (zie docs/rekenregels.md, "Kosten per maand").
 // Alle onderdelen worden excl. btw berekend; de btw is een apart onderdeel. Bedragen per dag, opgeteld per maand.
@@ -299,4 +300,26 @@ export function kostenPerMaand({ gas, stroom }, t, inst, welke = 'samen') {
       verschil: m.vastTotaal - totaal, netbeheerOnbekend: [...m.netbeheerOnbekend], contracten: [...m.contracten],
     };
   });
+}
+
+/**
+ * fix-17: prijs van één extra kWh stroom op een datum, incl. energiebelasting en btw (voor het tabblad Simulatie).
+ * Zelfde regels als kostenPerMaand: leveringstarief uit het contract van die dag (zonder energiebelasting),
+ * plus energiebelasting van dat jaar, plus btw. Zonder contract: het vaste vergelijkingstarief van het adres.
+ * Vaste kosten veranderen niet door extra verbruik en tellen hier dus niet mee.
+ */
+export function stroomPrijsPerKwh(t, inst, datum) {
+  const jaar = Number(datum.slice(0, 4));
+  const voet = btwVoet(datum);
+  const ebIncl = (j) => t.stroom.eb.get(j) ?? t.stroom.eb.get(t.stroom.laatste);
+  const c = contractOp(inst.contracten, datum);
+  let levering;
+  if (c) {
+    const begin = c.van ? Number(c.van.slice(0, 4)) : jaar;
+    const excl = c.exclBtw ? c.stroomTarief : c.stroomTarief / (1 + voet);
+    levering = Math.max(0, excl - (c.inclEb ? ebIncl(begin) / (1 + voet) : 0));
+  } else {
+    levering = inst.kosten.stroomVastTarief / (1 + voet);
+  }
+  return { prijs: (levering + ebIncl(jaar) / (1 + voet)) * (1 + voet), metContract: Boolean(c) };
 }

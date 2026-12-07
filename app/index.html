@@ -8,6 +8,7 @@
 <!-- fix-8: app-icoon (favicon, beginscherm) en webmanifest. -->
 <!-- fix-6: keuze gas/stroom in het tabblad Verbruik; teksten met data-label volgen de gekozen drager. -->
 <!-- fix-5: jaarkeuze bij de kerncijfers. -->
+<!-- fix-17: tabblad Simulatie (hybride warmtepomp: kosten en terugverdientijd). -->
 <!-- fix-16: voettekst toont het fixnummer; de uitleg over graaddagen staat nu bij de graaddagen zelf. -->
 <!-- fix-4: versienummer in de voettekst; bij publicatie krijgen CSS/JS een ?v=-stempel tegen oude caches. -->
 <!-- fix-3: exports van de leverancier inlezen (xlsx/csv, meerdere bestanden); Open-Meteo voor temperaturen. -->
@@ -45,6 +46,7 @@
     <button type="button" role="tab" id="tab-verbruik" aria-controls="paneel-verbruik" aria-selected="true">Verbruik</button>
     <button type="button" role="tab" id="tab-kosten" aria-controls="paneel-kosten" aria-selected="false">Kosten</button>
     <button type="button" role="tab" id="tab-gasprijs" aria-controls="paneel-gasprijs" aria-selected="false">Gasprijs</button>
+    <button type="button" role="tab" id="tab-simulatie" aria-controls="paneel-simulatie" aria-selected="false">Simulatie</button>
     <button type="button" role="tab" id="tab-gegevens" aria-controls="paneel-gegevens" aria-selected="false">Gegevens</button>
   </nav>
 
@@ -344,6 +346,71 @@
         </div>
         <p class="muted" id="prijs-voetnoot"></p>
       </details>
+    </div>
+  </section>
+
+  <!-- ===================== Simulatie (fix-17) ===================== -->
+  <section id="paneel-simulatie" role="tabpanel" aria-labelledby="tab-simulatie" hidden>
+    <div class="card leeg" id="sim-geen-data" hidden>
+      <h2>Nog geen gasverbruik</h2>
+      <p>Voor de simulatie is je gasverbruik per dag nodig. Laad het in via <b>Gegevens</b>.</p>
+      <div class="bar">
+        <button type="button" class="knop primair" data-actie="naar-gegevens">Gegevens inladen</button>
+        <button type="button" class="knop" data-actie="voorbeeld">Voorbeelddata bekijken</button>
+      </div>
+    </div>
+    <div id="sim-met-data" hidden>
+      <div class="card">
+        <h2>Hybride warmtepomp</h2>
+        <p class="muted">Wat had je betaald als een hybride warmtepomp een deel van je gas had vervangen? De app rekent met je eigen verbruik en je contracten uit <b>Kosten</b>. De warmtepomp gebruikt wel extra stroom.</p>
+        <form class="kosten-velden" id="sim-form">
+          <fieldset><legend>Warmtepomp</legend>
+            <label>Gasbesparing (%)<input type="number" data-sim="besparing" min="0" max="100" step="1"></label>
+            <label>SCOP (rendement warmtepomp)<input type="number" data-sim="scop" min="1" max="8" step="0.1"></label>
+            <label>Rendement cv-ketel (%)<input type="number" data-sim="rendement" min="50" max="110" step="1"></label>
+          </fieldset>
+          <fieldset><legend>Investering</legend>
+            <label>Aanschaf en installatie (€)<input type="number" data-sim="investering" min="0" max="100000" step="50"></label>
+            <label>ISDE-subsidie (€)<input type="number" data-sim="subsidie" min="0" max="100000" step="25"></label>
+            <label>Extra onderhoud per jaar (€)<input type="number" data-sim="onderhoud" min="0" max="5000" step="5"></label>
+          </fieldset>
+          <fieldset><legend>Vergelijk met</legend>
+            <label>Periode<select id="kies-simperiode" aria-label="Periode waarmee de simulatie rekent"></select></label>
+            <p class="muted klein" id="sim-kwh-uitleg"></p>
+          </fieldset>
+        </form>
+        <p class="muted klein">Het ISDE-bedrag hangt af van het type warmtepomp (meldcode) en het jaar. Zoek het op bij de <a href="https://www.rvo.nl/subsidies-financiering/isde/woningeigenaren/warmtepomp" target="_blank" rel="noopener noreferrer">RVO</a>.</p>
+        <p class="melding" id="melding-sim" role="status" aria-live="polite"></p>
+      </div>
+
+      <div class="tiles" id="sim-tegels"></div>
+      <p class="muted" id="sim-samenvatting"></p>
+
+      <details class="card fold" open>
+        <summary><h2>Kosten per maand</h2></summary>
+        <div class="chart" id="grafiek-sim"></div>
+        <div class="legend">
+          <span><i class="sw sw-simnu"></i>Nu (gas en stroom)</span>
+          <span><i class="sw sw-simnieuw"></i>Met hybride warmtepomp</span>
+        </div>
+      </details>
+
+      <details class="card fold" open>
+        <summary><h2>Terugverdienen</h2></summary>
+        <p class="muted">Saldo van je investering (na subsidie) per jaar, als prijzen en verbruik blijven zoals in de gekozen periode.</p>
+        <div class="chart" id="grafiek-terugverdien"></div>
+      </details>
+
+      <details class="card fold">
+        <summary><h2>Tabel per maand</h2></summary>
+        <div class="tw">
+          <table id="tabel-sim">
+            <thead><tr><th>Maand</th><th>Gas nu (m³)</th><th>Gas straks (m³)</th><th>Extra stroom (kWh)</th><th>Kosten nu</th><th>Met warmtepomp</th><th>Verschil</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+      </details>
+      <p class="muted" id="sim-noot"></p>
     </div>
   </section>
 
