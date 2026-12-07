@@ -1,4 +1,4 @@
-<!-- fix-1, bijgewerkt in fix-5, fix-6, fix-9, fix-12, fix-13, fix-14 en fix-15 -->
+<!-- fix-1, bijgewerkt in fix-5, fix-6, fix-9, fix-12, fix-13, fix-14, fix-15 en fix-17 -->
 # Rekenregels
 
 Overgenomen uit het eerdere gasdashboard. De app en de scripts volgen deze regels.
@@ -45,6 +45,17 @@ Per dag berekend en per maand opgeteld. Alle onderdelen excl. btw; de btw is een
 - **Vermindering energiebelasting:** per elektriciteitsaansluiting per jaar (tabel), naar rato per dag, alleen bij stroomdata en als het vinkje aan staat. 2022 staat niet in de tabel.
 - **Bij vast tarief:** dezelfde opbouw (zelfde vaste leveringskosten en netbeheer), maar levering gas = m³ × vast tarief (CBS-gemiddelde of eigen tarief, zie Gasprijs) en levering stroom = kWh × vast vergelijkingstarief van het adres; geen opslag.
 - Tarieven en vaste kosten zijn per adres opgeslagen (in de adreslijst, lokaal of in Firestore).
+
+## Simulatie: hybride warmtepomp (fix-17)
+Tabblad Simulatie. Rekent met de gekozen periode (laatste 12 maanden met gasdata of een kalenderjaar) en de contracten van het adres.
+- **Warm water en koken (basis):** gemiddeld gasverbruik per dag in instelbare maanden (standaard mei t/m juli; eerst binnen de periode, anders alle jaren), of een eigen waarde in m³ per dag.
+- **Gas straks:** per dag stookgas = verbruik − basis (minimaal 0); daarvan besparing% minder m³. Bij dynamisch gas daalt de marktprijskost van die dag naar rato. Energiebelasting en opslag dalen mee; vaste leveringskosten en netbeheer gas blijven (de cv-ketel blijft).
+- **Extra stroom:** via SCOP: bespaarde m³ × 9,769 kWh × ketelrendement ÷ SCOP (standaard 90% en 3,5: ongeveer 2,5 kWh per m³). Of via een opgegeven stroomverbruik in kWh per jaar, verdeeld over de dagen naar rato van het bespaarde gas; de app toont de SCOP die daarmee overeenkomt.
+- **Types vergelijken:** besparing, stroomverbruik, investering, subsidie en onderhoud per type bewaren (maximaal 8, in localStorage); periode, basis, stroomprijs en ketelrendement gelden voor alle types.
+- **Prijs extra stroom:** een eigen prijs per kWh (alles incl.), of anders: leveringstarief van het contract van die dag (zonder energiebelasting) + energiebelasting van dat jaar, plus btw. Zonder contract: het vaste vergelijkingstarief uit Kosten. Vaste kosten veranderen niet.
+- **Per jaar:** totaal over de periode × 365 ÷ dagen met gasdata.
+- **Terugverdientijd:** (investering − subsidie) ÷ (besparing per jaar − extra onderhoud per jaar). Geen terugverdientijd als dat ≤ 0 is.
+- Niet meegenomen: prijsstijgingen, het einde van de salderingsregeling (2027), verandering van de ISDE-subsidie. De instellingen staan alleen in de browser (localStorage), zonder verbruiksdata.
 
 ## Bekende beperkingen
 - Het prijsplafond van 2023 (€1,45/m³ tot 1.200 m³) zit niet in de vergelijking, dus het voordeel over 2023 is waarschijnlijk iets overschat.

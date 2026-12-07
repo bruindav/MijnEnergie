@@ -1,3 +1,4 @@
+/* fix-17: tabblad Simulatie (staven nu/met warmtepomp, terugverdienlijn). */
 /* fix-15: stijlen voor contracten en netbeheer (onderaan). */
 /* fix-7: maandletters in de staven. */
 /* fix-6: gas-specifieke onderdelen verbergen bij stroom; grotere drager-keuze. */
@@ -237,3 +238,20 @@ h3.sub { font-size: 0.95rem; margin: 18px 0 4px; }
   #tabel-netbeheer input { width: 5.2em; }
   #tabel-netbeheer td .klein { display: none; }
 }
+
+/* fix-17: Simulatie */
+.balk.sim-nu { fill: var(--serie-1); }
+.balk.sim-nieuw { fill: var(--serie-3); }
+.sw-simnu { background: var(--serie-1); } .sw-simnieuw { background: var(--serie-3); }
+.sim-lijn { stroke: var(--serie-3); }
+.sim-punt { fill: var(--serie-3); stroke: var(--panel); stroke-width: 2; }
+#sim-form select { font: inherit; padding: 6px 8px; border: 1px solid var(--rand); border-radius: 8px; background: var(--panel); color: var(--tekst); width: 100%; }
+
+#sim-tegels { margin-top: var(--gap); }
+#sim-form .rij label { flex: 1; }
+#sim-form .muted.klein { margin: 0; }
+#type-form input[type="text"] { font: inherit; padding: 6px 8px; border: 1px solid var(--rand); border-radius: 8px; background: var(--panel); color: var(--tekst); min-width: 220px; flex: 1; max-width: 360px; }
+#tabel-types td .knop { padding: 4px 10px; font-size: 0.85rem; }
+#tabel-types tr.huidig td:first-child { font-style: italic; }
+#sim-form fieldset { align-content: start; }
+#tabel-types td:last-child { white-space: nowrap; }
