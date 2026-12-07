@@ -48,12 +48,13 @@ Per dag berekend en per maand opgeteld. Alle onderdelen excl. btw; de btw is een
 
 ## Simulatie: hybride warmtepomp (fix-17)
 Tabblad Simulatie. Rekent met de gekozen periode (laatste 12 maanden met gasdata of een kalenderjaar) en de contracten van het adres.
-- **Gas straks:** elke dag besparing% minder m³; bij dynamisch gas daalt de marktprijskost evenredig. Energiebelasting en opslag dalen mee; vaste leveringskosten en netbeheer gas blijven (de cv-ketel blijft).
-- **Extra stroom:** bespaarde m³ × 9,769 kWh × ketelrendement ÷ SCOP. Standaard 90% en SCOP 3,5: ongeveer 2,5 kWh per m³.
-- **Prijs extra stroom:** leveringstarief van het contract van die dag (zonder energiebelasting) + energiebelasting van dat jaar, plus btw. Zonder contract: het vaste vergelijkingstarief uit Kosten. Vaste kosten veranderen niet.
+- **Warm water en koken (basis):** gemiddeld gasverbruik per dag in instelbare maanden (standaard mei t/m juli; eerst binnen de periode, anders alle jaren), of een eigen waarde in m³ per dag.
+- **Gas straks:** per dag stookgas = verbruik − basis (minimaal 0); daarvan besparing% minder m³. Bij dynamisch gas daalt de marktprijskost van die dag naar rato. Energiebelasting en opslag dalen mee; vaste leveringskosten en netbeheer gas blijven (de cv-ketel blijft).
+- **Extra stroom:** via SCOP: bespaarde m³ × 9,769 kWh × ketelrendement ÷ SCOP (standaard 90% en 3,5: ongeveer 2,5 kWh per m³). Of via een opgegeven stroomverbruik in kWh per jaar, verdeeld over de dagen naar rato van het bespaarde gas; de app toont de SCOP die daarmee overeenkomt.
+- **Types vergelijken:** besparing, stroomverbruik, investering, subsidie en onderhoud per type bewaren (maximaal 8, in localStorage); periode, basis, stroomprijs en ketelrendement gelden voor alle types.
+- **Prijs extra stroom:** een eigen prijs per kWh (alles incl.), of anders: leveringstarief van het contract van die dag (zonder energiebelasting) + energiebelasting van dat jaar, plus btw. Zonder contract: het vaste vergelijkingstarief uit Kosten. Vaste kosten veranderen niet.
 - **Per jaar:** totaal over de periode × 365 ÷ dagen met gasdata.
 - **Terugverdientijd:** (investering − subsidie) ÷ (besparing per jaar − extra onderhoud per jaar). Geen terugverdientijd als dat ≤ 0 is.
-- **Aandeel stookgas (controle):** gemiddeld verbruik op dagen ≥ 16 °C × aantal dagen = warm water en koken; de rest is stookgas. Ligt de besparing boven het stookgas, dan meldt de app dat dit niet haalbaar is (een hybride warmtepomp maakt geen tapwater).
 - Niet meegenomen: prijsstijgingen, het einde van de salderingsregeling (2027), verandering van de ISDE-subsidie. De instellingen staan alleen in de browser (localStorage), zonder verbruiksdata.
 
 ## Bekende beperkingen

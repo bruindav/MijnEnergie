@@ -1,4 +1,4 @@
-// fix-17: tabblad Simulatie (hybride warmtepomp: kosten en terugverdientijd).
+// fix-17: tabblad Simulatie (hybride warmtepomp: kosten en terugverdientijd; warm water/koken en stroomprijs instelbaar).
 // fix-15: contracten per periode en netbeheer per netbeheerder in het tabblad Kosten.
 // fix-14: tabblad Kosten (kosten per maand naar onderdeel, vergelijking met vast tarief).
 // fix-13: adressenblok compacter; temperaturen tot gisteren uit het archief, recente dagen uit de verwachting.
@@ -25,7 +25,7 @@ import {
   ONDERDELEN, kostenPerMaand, laadStroomTarieven, schoneKosten, // fix-14
   NETBEHEERDERS, contractenVan, schoonContract, overlap, sorteerContracten, laadNetbeheer, laadLeveranciers, netbeheerPerMaand, MAX_CONTRACTEN, // fix-15
 } from './kosten.js';
-import { schoneSimulatie, referentiePeriodes, simuleer, terugverdienLijn, kwhPerBespaardeM3 } from './simulatie.js'; // fix-17
+import { schoneSimulatie, referentiePeriodes, simuleer, terugverdienLijn, schoonType, schoneTypes, TYPE_VELDEN, MAX_TYPES } from './simulatie.js'; // fix-17
 import { LokaleOpslag, exporteerBackup, leesBackup, HOOFDADRES, schoneNaam, nieuwAdresId } from './opslag.js';
 import { firebaseConfig } from './firebase-config.js';
 
@@ -1243,16 +1243,17 @@ function koppelKosten() {
 
 // ---------- fix-17: tabblad Simulatie ----------
 const SIM_SLEUTEL = 'mijnenergie.simulatie'; // alleen instellingen, geen verbruiksdata
-const simStaat = { inst: schoneSimulatie(null), periode: 'laatste12' };
+const simStaat = { inst: schoneSimulatie(null), periode: 'laatste12', types: [] };
 function laadSimInstellingen() {
   try {
     const p = JSON.parse(localStorage.getItem(SIM_SLEUTEL) || '{}');
     simStaat.inst = schoneSimulatie(p);
     if (typeof p.periode === 'string' && /^(laatste12|20\d{2})$/.test(p.periode)) simStaat.periode = p.periode;
+    simStaat.types = schoneTypes(p.types);
   } catch { /* standaardwaarden */ }
 }
 function bewaarSimInstellingen() {
-  try { localStorage.setItem(SIM_SLEUTEL, JSON.stringify({ ...simStaat.inst, periode: simStaat.periode })); } catch { /* niet erg */ }
+  try { localStorage.setItem(SIM_SLEUTEL, JSON.stringify({ ...simStaat.inst, periode: simStaat.periode, types: simStaat.types })); } catch { /* niet erg */ }
 }
 const jarenTekst = (j) => (j === null ? 'niet' : j < 1 ? 'binnen een jaar' : `${fmt.jaren(j)} jaar`);
 
@@ -1271,17 +1272,31 @@ async function tekenSimulatie() {
   if (!ok) return;
 
   const inst = simStaat.inst;
-  for (const i of $('sim-form').querySelectorAll('[data-sim]')) if (document.activeElement !== i) i.value = inst[i.dataset.sim];
+  for (const id of ['kies-basisvan', 'kies-basistot']) if (!$(id).options.length) vulSelect($(id), MAANDEN.map((m, i) => [i + 1, m]), 1);
+  for (const i of $('sim-form').querySelectorAll('[data-sim]')) if (document.activeElement !== i) i.value = inst[i.dataset.sim] ?? '';
   const periodes = referentiePeriodes(gas);
   if (!periodes.some((p) => p.sleutel === simStaat.periode)) simStaat.periode = 'laatste12';
   vulSelect($('kies-simperiode'), periodes.map((p) => [p.sleutel, p.label]), simStaat.periode);
   const periode = periodes.find((p) => p.sleutel === simStaat.periode);
-  const perKwh = kwhPerBespaardeM3(inst);
-  $('sim-kwh-uitleg').textContent = `Per bespaarde m³ gas gebruikt de warmtepomp ${fmt.eff(perKwh).replace(/0$/, '')} kWh stroom (9,77 kWh × ${inst.rendement}% ÷ SCOP ${String(inst.scop).replace('.', ',')}).`;
+  for (const l of $('sim-form').querySelectorAll('[data-via]')) l.hidden = l.dataset.via !== inst.stroomVia;
 
-  const res = simuleer({ gas, stroom: staat.data.stroom.rijen }, periode,
+  const reken = (sim) => simuleer({ gas, stroom: staat.data.stroom.rijen }, periode,
     { gas: prijs.tarieven, stroom: kostenStaat.stroomTarieven, netbeheer: kostenStaat.netbeheer },
-    { kosten: adresKosten(), contracten: adresContracten(), vastGas: prijs.vast === 'cbs' ? 'cbs' : prijs.eigen }, inst);
+    { kosten: adresKosten(), contracten: adresContracten(), vastGas: prijs.vast === 'cbs' ? 'cbs' : prijs.eigen }, sim);
+  const res = reken(inst);
+  const perKwh = res.perKwh;
+
+  const nl3 = (v) => fmt.eff(v);
+  $('sim-kwh-uitleg').textContent = (inst.stroomVia === 'kwh'
+    ? `${fmt.m3Heel(inst.kwhJaar)} kWh per jaar is ${nl3(perKwh)} kWh per bespaarde m³ gas${res.scopEffectief ? ` (komt overeen met SCOP ${fmt.jaren(res.scopEffectief)})` : ''}. `
+    : `Per bespaarde m³ gas gebruikt de warmtepomp ${nl3(perKwh)} kWh stroom (9,77 kWh × ${inst.rendement}% ÷ SCOP ${String(inst.scop).replace('.', ',')}). `)
+    + (res.gemStroomPrijs === null ? '' : inst.stroomPrijs !== null ? `Stroomprijs: € ${nl3(inst.stroomPrijs)} per kWh (eigen waarde).`
+      : `Stroomprijs uit je contracten: gemiddeld € ${nl3(res.gemStroomPrijs)} per kWh (leveringstarief + energiebelasting + btw).`);
+  const b = res.basis;
+  const maandNaam = (n) => MAANDEN[n - 1];
+  $('sim-basis-uitleg').textContent = !b ? `Te weinig gasdata in ${maandNaam(inst.basisVan)} t/m ${maandNaam(inst.basisTot)}; vul een eigen waarde in. Nu telt al je gas als stookgas.`
+    : `${b.bron === 'eigen' ? 'Eigen waarde' : `Gemiddeld in ${maandNaam(inst.basisVan)} t/m ${maandNaam(inst.basisTot)}${b.bron === 'alles' ? ' (alle jaren)' : ''}`}: ${fmt.m3(b.m3)} m³ per dag, ongeveer ${fmt.m3Heel(b.m3 * 365)} m³ per jaar. `
+      + `Stookgas: ${fmt.m3Heel(res.stookM3)} m³ per jaar (${res.jaar.m3Nu > 0 ? Math.round(100 * res.stookM3 / res.jaar.m3Nu) : 0}% van je gas).`;
 
   // tegels (per jaar)
   const j = res.jaar;
@@ -1300,6 +1315,7 @@ async function tekenSimulatie() {
   $('sim-samenvatting').textContent = `Gas: ${fmt.euro(j.gasNu)} → ${fmt.euro(j.gasNieuw)} per jaar. Extra stroom: ${fmt.euro(j.extraStroom)} per jaar. `
     + (res.terugverdientijd === null ? 'Met deze instellingen verdien je de investering niet terug.' : `Je verdient de investering terug in ${jarenTekst(res.terugverdientijd)}.`) + deel;
 
+  tekenTypes(reken, res);
   simulatieStaven($('grafiek-sim'), res.rijen);
   const horizon = Math.min(30, Math.max(15, Math.ceil((res.terugverdientijd ?? 12) + 3)));
   terugverdienGrafiek($('grafiek-terugverdien'), terugverdienLijn(res, horizon), res.terugverdientijd);
@@ -1315,13 +1331,8 @@ async function tekenSimulatie() {
   }
 
   const noten = [];
-  if (res.stook !== null) {
-    const vanStook = inst.besparing / 100 / res.stook;
-    noten.push(`Naar schatting gaat ${Math.round(res.stook * 100)}% van je gas naar verwarming; de rest is warm water en koken (het verbruik op dagen van 16 °C en warmer).`
-      + (vanStook > 1 ? ` ${inst.besparing}% besparing is meer dan je stookgas: een hybride warmtepomp verwarmt geen tapwater, dus dat is niet haalbaar.`
-        : ` ${inst.besparing}% van al je gas is ${Math.round(vanStook * 100)}% van je stookgas; een hybride warmtepomp neemt meestal 60 tot 80% van de verwarming over.`));
-  }
-  noten.push('De vaste kosten en netbeheer voor gas blijven, want de cv-ketel blijft. Extra stroom rekent met het stroomtarief uit je contract plus energiebelasting en btw.');
+  noten.push(`De besparing van ${inst.besparing}% geldt alleen voor gas voor verwarming; warm water en koken blijven op gas (een hybride warmtepomp maakt geen tapwater). Gangbaar is 60 tot 80% van de verwarming.`);
+  noten.push('De vaste kosten en netbeheer voor gas blijven, want de cv-ketel blijft.');
   if (!res.heeftStroom) noten.push('Er is geen stroomverbruik ingeladen voor deze periode; "nu" bevat dus alleen gas.');
   if (res.zonderStroomContract) noten.push('Op dagen zonder contract is voor de extra stroom het vaste vergelijkingstarief uit Kosten gebruikt.');
   if (res.gasZonderKosten > 0) noten.push(`${fmt.m3Heel(res.gasZonderKosten)} m³ gas heeft geen marktprijs (meterstanden); daarover telt alleen de besparing op energiebelasting, dus de besparing is daar te laag.`);
@@ -1330,16 +1341,59 @@ async function tekenSimulatie() {
   $('sim-noot').textContent = noten.join(' ');
 }
 
+// fix-17: types naast elkaar (zelfde periode, basis en stroomprijs; eigen warmtepompinstellingen).
+function tekenTypes(reken, huidig) {
+  const tbody = $('tabel-types').querySelector('tbody'); tbody.replaceChildren();
+  const rij = (naam, sim, res, index) => {
+    const tr = el('tr', null, index === null ? 'huidig' : '');
+    cel(tr, naam);
+    cel(tr, `${fmt.m3Heel(res.jaar.m3Nu - res.jaar.m3Nieuw)} m³ (${sim.besparing}%)`);
+    cel(tr, `${fmt.m3Heel(res.jaar.extraKwh)}${sim.stroomVia === 'scop' ? ` (SCOP ${fmt.jaren(sim.scop)})` : ''}`);
+    cel(tr, `${res.jaarBesparing < 0 ? '−' : ''}${fmt.euro(Math.abs(res.jaarBesparing))}`, res.jaarBesparing >= 0 ? 'goed' : 'slecht');
+    cel(tr, fmt.euro(res.netto));
+    cel(tr, res.terugverdientijd === null ? 'niet' : `${fmt.jaren(res.terugverdientijd)} jaar`, 'totaal');
+    const td = el('td');
+    if (index !== null) {
+      const laad = el('button', 'Gebruik', 'knop'); laad.title = 'Deze instellingen bovenaan invullen'; laad.type = 'button'; laad.dataset.type = String(index); laad.dataset.doe = 'laad';
+      const weg = el('button', '✕', 'knop'); weg.type = 'button'; weg.dataset.type = String(index); weg.dataset.doe = 'weg';
+      weg.setAttribute('aria-label', `${naam} verwijderen`); weg.title = 'Verwijderen';
+      td.append(laad, document.createTextNode(' '), weg);
+    }
+    tr.append(td); tbody.append(tr);
+  };
+  rij('Huidige instellingen', simStaat.inst, huidig, null);
+  simStaat.types.forEach((t, i) => { const sim = schoneSimulatie({ ...simStaat.inst, ...t }); rij(t.naam, sim, reken(sim), i); });
+  $('type-form').hidden = simStaat.types.length >= MAX_TYPES;
+}
+
 function koppelSimulatie() {
+  $('type-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const t = schoonType({ ...simStaat.inst, naam: $('in-typenaam').value });
+    if (!t) { melding('melding-sim', 'Geef het type een naam.', 'fout'); return; }
+    simStaat.types = [...simStaat.types.filter((x) => x.naam !== t.naam), t].slice(0, MAX_TYPES);
+    $('in-typenaam').value = '';
+    melding('melding-sim', `Type "${t.naam}" bewaard.`, 'ok');
+    bewaarSimInstellingen(); tekenSimulatie();
+  });
+  $('tabel-types').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-type]'); if (!b) return;
+    const t = simStaat.types[Number(b.dataset.type)]; if (!t) return;
+    if (b.dataset.doe === 'weg') simStaat.types = simStaat.types.filter((x) => x !== t);
+    else { simStaat.inst = schoneSimulatie({ ...simStaat.inst, ...Object.fromEntries(TYPE_VELDEN.map((v) => [v, t[v]])) }); $('in-typenaam').value = t.naam; }
+    bewaarSimInstellingen(); tekenSimulatie();
+  });
   laadSimInstellingen();
   $('sim-form').addEventListener('submit', (e) => e.preventDefault());
   $('sim-form').addEventListener('change', (e) => {
     if (e.target.id === 'kies-simperiode') { simStaat.periode = e.target.value; bewaarSimInstellingen(); tekenSimulatie(); return; }
     const i = e.target.closest('[data-sim]'); if (!i) return;
+    if (i.dataset.sim === 'stroomVia') { simStaat.inst = schoneSimulatie({ ...simStaat.inst, stroomVia: i.value }); bewaarSimInstellingen(); tekenSimulatie(); return; }
     const v = leesGetal(i.value);
-    if (v === null || !(Number.isFinite(v) && v >= Number(i.min) && v <= Number(i.max))) {
-      melding('melding-sim', `Vul bij "${i.closest('label').textContent.trim()}" een waarde tussen ${i.min} en ${i.max} in.`, 'fout');
-      i.value = simStaat.inst[i.dataset.sim]; return;
+    const min = i.min === undefined || i.min === '' ? 1 : Number(i.min); const max = i.max === undefined || i.max === '' ? 12 : Number(i.max);
+    if (!(v === null && i.dataset.leeg === 'ja') && (v === null || !(Number.isFinite(v) && v >= min && v <= max))) {
+      melding('melding-sim', `Vul bij "${i.closest('label').textContent.trim()}" een waarde tussen ${min} en ${max} in.`, 'fout');
+      i.value = simStaat.inst[i.dataset.sim] ?? ''; return;
     }
     melding('melding-sim', '');
     simStaat.inst = schoneSimulatie({ ...simStaat.inst, [i.dataset.sim]: v });

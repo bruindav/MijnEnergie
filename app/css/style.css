@@ -248,3 +248,10 @@ h3.sub { font-size: 0.95rem; margin: 18px 0 4px; }
 #sim-form select { font: inherit; padding: 6px 8px; border: 1px solid var(--rand); border-radius: 8px; background: var(--panel); color: var(--tekst); width: 100%; }
 
 #sim-tegels { margin-top: var(--gap); }
+#sim-form .rij label { flex: 1; }
+#sim-form .muted.klein { margin: 0; }
+#type-form input[type="text"] { font: inherit; padding: 6px 8px; border: 1px solid var(--rand); border-radius: 8px; background: var(--panel); color: var(--tekst); min-width: 220px; flex: 1; max-width: 360px; }
+#tabel-types td .knop { padding: 4px 10px; font-size: 0.85rem; }
+#tabel-types tr.huidig td:first-child { font-style: italic; }
+#sim-form fieldset { align-content: start; }
+#tabel-types td:last-child { white-space: nowrap; }
