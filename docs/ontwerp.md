@@ -1,4 +1,4 @@
-<!-- fix-1, bijgewerkt in fix-2 t/m fix-16 -->
+<!-- fix-1, bijgewerkt in fix-2 t/m fix-17 -->
 # Ontwerp MijnEnergie
 
 ## Doel
@@ -107,4 +107,5 @@ De repo is publiek. Daarom staat er **geen** eigen verbruiksdata, EAN-code of kl
 | fix-14 | tabblad Kosten: kosten per maand naar onderdeel (verbruik, opslag, energiebelasting, vaste kosten, vermindering, btw) en vergelijking met vast tarief; tarieven per adres |
 | fix-15 | contracten per periode per adres (leverancier, vast/dynamisch, tarieven, vaste leveringskosten), netbeheer per netbeheerder en jaar uit een tabel |
 | fix-16 | voettekst met fixnummer; uitleg graaddagen en m³ per graaddag via info-knop |
-| later | stroom en P1, historie van dagprijzen, afweging hybride warmtepomp |
+| fix-17 | tabblad Simulatie: hybride warmtepomp met instelbare gasbesparing, SCOP en investering; kosten nu vs met warmtepomp en terugverdientijd |
+| later | P1, historie van dagprijzen, meer scenario's in Simulatie (volledige warmtepomp, zonnepanelen, ander contract) |
