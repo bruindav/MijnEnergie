@@ -1,3 +1,4 @@
+// fix-18: Simulatie: keuze hybride warmtepomp of zonnepanelen; zonnepanelen-simulatie per uur (zon.js).
 // fix-17: tabblad Simulatie (hybride warmtepomp: kosten en terugverdientijd; warm water/koken en stroomprijs instelbaar).
 // fix-15: contracten per periode en netbeheer per netbeheerder in het tabblad Kosten.
 // fix-14: tabblad Kosten (kosten per maand naar onderdeel, vergelijking met vast tarief).
@@ -19,13 +20,17 @@ import { standenNaarDagen } from './meterstanden.js';
 import { leesImportBestand, voegSamen } from './import.js';
 import { vulTemperaturenAan, LOCATIE, zoekLocatie } from './temperatuur.js';
 import { perPeriode, kerncijfers, standaardKernjaar, maandOverJaren, volleJaren, MIN_DAGEN_MAAND } from './bereken.js';
-import { periodeGrafiek, maandLijnen, spreiding, jaarKleur, fmt, zetDrager, prijsLijnen, voordeelStaven, fmtM3Prijs, periodeLabel, kostenStaven, simulatieStaven, terugverdienGrafiek } from './grafieken.js';
+import { periodeGrafiek, maandLijnen, spreiding, jaarKleur, fmt, zetDrager, prijsLijnen, voordeelStaven, fmtM3Prijs, periodeLabel, kostenStaven, simulatieStaven, terugverdienGrafiek, zonStaven } from './grafieken.js';
 import { laadTarieven, laadDagprijzen, prijsPerPeriode, ebTarief, STANDAARD_OPSLAG, BTW } from './gasprijs.js';
 import {
   ONDERDELEN, kostenPerMaand, laadStroomTarieven, schoneKosten, // fix-14
   NETBEHEERDERS, contractenVan, schoonContract, overlap, sorteerContracten, laadNetbeheer, laadLeveranciers, netbeheerPerMaand, MAX_CONTRACTEN, // fix-15
 } from './kosten.js';
 import { schoneSimulatie, referentiePeriodes, simuleer, terugverdienLijn, schoonType, schoneTypes, TYPE_VELDEN, MAX_TYPES } from './simulatie.js'; // fix-17
+import {
+  RICHTINGEN, PROFIELEN, schoneZon, kwp, schoneVariant, schoneVarianten, VARIANT_VELDEN, MAX_VARIANTEN,
+  haalInstraling, zonPeriodes, stroomInPeriode, simuleerZon, SEIZOENEN,
+} from './zon.js'; // fix-18
 import { LokaleOpslag, exporteerBackup, leesBackup, HOOFDADRES, schoneNaam, nieuwAdresId } from './opslag.js';
 import { firebaseConfig } from './firebase-config.js';
 
@@ -1259,6 +1264,13 @@ const jarenTekst = (j) => (j === null ? 'niet' : j < 1 ? 'binnen een jaar' : `${
 
 async function tekenSimulatie() {
   if ($('paneel-simulatie').hidden || typeof d3 === 'undefined') return;
+  // fix-18: keuze tussen warmtepomp en zonnepanelen
+  for (const b of $('kies-simsoort').querySelectorAll('button')) {
+    const aan = b.dataset.waarde === zonStaat.soort; b.classList.toggle('aan', aan); b.setAttribute('aria-pressed', String(aan));
+  }
+  $('sim-wp').hidden = zonStaat.soort === 'zon';
+  $('sim-zon').hidden = zonStaat.soort !== 'zon';
+  if (zonStaat.soort === 'zon') { tekenZon(); return; }
   if (!prijs.tarieven && !prijs.fout) { try { prijs.tarieven = await laadTarieven(); } catch (f) { prijs.fout = f.message; } }
   if (!kostenStaat.stroomTarieven && !kostenStaat.fout) {
     try { [kostenStaat.stroomTarieven, kostenStaat.netbeheer] = await Promise.all([laadStroomTarieven(), laadNetbeheer()]); } catch (f) { kostenStaat.fout = f.message; }
@@ -1401,12 +1413,219 @@ function koppelSimulatie() {
   });
 }
 
+// ---------- fix-18: Simulatie, zonnepanelen ----------
+const ZON_SLEUTEL = 'mijnenergie.zon'; // alleen instellingen, geen verbruiksdata
+const zonStaat = { soort: 'wp', inst: schoneZon(null), periode: 'laatste12', seizoen: 'zomer', varianten: [], teller: 0 };
+function laadZonInstellingen() {
+  try {
+    const p = JSON.parse(localStorage.getItem(ZON_SLEUTEL) || '{}');
+    zonStaat.inst = schoneZon(p.inst);
+    if (p.soort === 'zon') zonStaat.soort = 'zon';
+    if (typeof p.periode === 'string' && /^(laatste12|20\d{2})$/.test(p.periode)) zonStaat.periode = p.periode;
+    if (SEIZOENEN.some((x) => x.sleutel === p.seizoen)) zonStaat.seizoen = p.seizoen;
+    zonStaat.varianten = schoneVarianten(p.varianten);
+  } catch { /* standaardwaarden */ }
+}
+function bewaarZonInstellingen() {
+  const { soort, inst, periode, seizoen, varianten } = zonStaat;
+  try { localStorage.setItem(ZON_SLEUTEL, JSON.stringify({ soort, inst, periode, seizoen, varianten })); } catch { /* niet erg */ }
+}
+const kwhTekst = (v) => `${fmt.m3Heel(v)} kWh`;
+const pctTekst = (v) => `${Math.round(v)}%`;
+const vandaagNL = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Amsterdam' });
+
+/** Haalt de instraling op voor alle richtingen die nodig zijn; geeft Map azimut+helling -> Map datum -> uren, of een fout. */
+async function zonInstraling(periode, configs) {
+  const loc = weerLocatie();
+  const tot = periode.tot > vandaagNL() ? vandaagNL() : periode.tot;
+  const nodig = new Map();
+  for (const z of configs) for (const az of RICHTINGEN[z.richting].azimuts) nodig.set(`${z.helling}|${az}`, [z.helling, az]);
+  const uit = new Map(); let fout = null;
+  await Promise.all([...nodig].map(async ([sleutel, [helling, az]]) => {
+    try { uit.set(sleutel, await haalInstraling(loc, periode.van, tot, helling, az)); } catch (e) { fout = e.message; }
+  }));
+  return { per: uit, fout, loc };
+}
+/** Instraling voor één configuratie, in de vorm die simuleerZon verwacht (Map azimut -> Map datum -> uren). */
+function instralingVoor(z, bron) {
+  if (z.weer !== 'echt' || !bron) return null;
+  return new Map(RICHTINGEN[z.richting].azimuts.map((az) => [az, bron.per.get(`${z.helling}|${az}`) || new Map()]));
+}
+
+async function tekenZon() {
+  const nr = ++zonStaat.teller;
+  if (!prijs.tarieven && !prijs.fout) { try { prijs.tarieven = await laadTarieven(); } catch (f) { prijs.fout = f.message; } }
+  if (!kostenStaat.stroomTarieven && !kostenStaat.fout) {
+    try { [kostenStaat.stroomTarieven, kostenStaat.netbeheer] = await Promise.all([laadStroomTarieven(), laadNetbeheer()]); } catch (f) { kostenStaat.fout = f.message; }
+  }
+  if ($('paneel-simulatie').hidden || nr !== zonStaat.teller) return;
+  const stroom = staat.data.stroom.rijen;
+  const ok = stroom.length > 0 && prijs.tarieven && kostenStaat.stroomTarieven;
+  $('zon-geen-data').hidden = Boolean(ok);
+  $('zon-met-data').hidden = !ok;
+  if (prijs.fout || kostenStaat.fout) $('zon-geen-data').querySelector('p').textContent = `Tarieven konden niet geladen worden: ${prijs.fout || kostenStaat.fout}`;
+  if (!ok) return;
+
+  const z = zonStaat.inst;
+  if (!$('kies-zonrichting').options.length) vulSelect($('kies-zonrichting'), Object.entries(RICHTINGEN).map(([k, r]) => [k, r.label]), z.richting);
+  if (!$('kies-zonprofiel').options.length) vulSelect($('kies-zonprofiel'), Object.entries(PROFIELEN).map(([k, r]) => [k, r.label]), z.profiel);
+  for (const i of $('zon-form').querySelectorAll('[data-zon]')) if (document.activeElement !== i) i.value = z[i.dataset.zon] ?? '';
+  const periodes = zonPeriodes(stroom);
+  if (!periodes.some((p) => p.sleutel === zonStaat.periode)) zonStaat.periode = 'laatste12';
+  vulSelect($('kies-zonperiode'), periodes.map((p) => [p.sleutel, p.label]), zonStaat.periode);
+  const periode = periodes.find((p) => p.sleutel === zonStaat.periode);
+  const dagen = stroomInPeriode(stroom, periode);
+  $('zon-kwp').textContent = `${fmt.m3Heel(z.aantal)} × ${fmt.m3Heel(z.wp)} Wp = ${String(Math.round(kwp(z) * 100) / 100).replace('.', ',')} kWp, ongeveer ${fmt.m3Heel(z.aantal * 1.95)} m² dak.`;
+
+  let bron = null;
+  if (z.weer === 'echt') {
+    melding('melding-zon', `Zoninstraling ophalen voor ${weerLocatie().naam}…`);
+    const configs = [z, ...zonStaat.varianten.map((v) => schoneZon({ ...z, ...v }))];
+    bron = await zonInstraling(periode, configs);
+    if (nr !== zonStaat.teller) return;
+    melding('melding-zon', bron.fout ? `Weerdata ophalen lukte niet (${bron.fout}); de app rekent met een gemiddeld jaar.` : '', bron.fout ? 'fout' : '');
+    if (bron.fout && !bron.per.size) bron = null;
+  } else melding('melding-zon', '');
+
+  const ctx = (cfg) => ({
+    instraling: instralingVoor(cfg, bron), loc: weerLocatie(),
+    t: { gas: prijs.tarieven, stroom: kostenStaat.stroomTarieven, netbeheer: kostenStaat.netbeheer },
+    kostInst: { kosten: adresKosten(), contracten: adresContracten(), vastGas: prijs.vast === 'cbs' ? 'cbs' : prijs.eigen },
+  });
+  const res = simuleerZon(dagen, z, ctx(z));
+  const j = res.jaar;
+
+  // tegels (per jaar)
+  const tegels = $('zon-tegels'); tegels.replaceChildren();
+  const besp = tegel('Besparing per jaar vanaf 2027', fmt.euro(Math.abs(res.besparing)), '', null, null,
+    `met saldering (t/m 2026) was het ${fmt.euro(res.metSaldering)}`);
+  besp.querySelector('.big').classList.add(res.besparing >= 0 ? 'goed' : 'slecht');
+  tegels.append(
+    tegel('Opwek per jaar', fmt.m3Heel(j.opwek), 'kWh', null, null, `${fmt.m3Heel(res.specifiek)} kWh per kWp; je verbruikt ${kwhTekst(j.verbruik)}`),
+    tegel('Direct zelf gebruikt', pctTekst(res.eigenPct), '', null, null, `van de opwek (${kwhTekst(j.eigen)}); ${kwhTekst(j.terug)} gaat terug het net op`),
+    tegel('Zelf opgewekt', pctTekst(res.zelfPct), '', null, null, `van je verbruik; de rest (${kwhTekst(j.net)}) haal je van het net`),
+    besp,
+    tegel('Terugverdientijd', res.terugverdientijd === null ? '—' : fmt.jaren(res.terugverdientijd), res.terugverdientijd === null ? '' : 'jaar', null, null,
+      `investering ${fmt.euro(res.netto)}; na ${z.levensduur} jaar ${res.levensduurSaldo >= 0 ? 'winst' : 'verlies'} ${fmt.euro(Math.abs(res.levensduurSaldo))}`),
+  );
+  const marge = z.vergoeding - z.terugkosten;
+  $('zon-samenvatting').textContent = `Direct zelf gebruikte stroom bespaart ${fmt.euro(j.eigenEuro)} per jaar (gemiddeld € ${fmt.eff(j.eigen > 0 ? j.eigenEuro / j.eigen : 0)} per kWh). `
+    + `Teruglevering levert vanaf 2027 ${marge >= 0 ? '' : 'min '}${fmt.euro(Math.abs(j.terug * marge))} per jaar op (€ ${fmt.eff(marge)} per kWh na terugleverkosten). `
+    + (res.terugverdientijd === null ? `Met deze instellingen verdien je de investering binnen ${z.levensduur} jaar niet terug.` : `Je verdient de investering terug in ${jarenTekst(res.terugverdientijd)}.`);
+
+  // gemiddelde dag per seizoen (zelfde schaal voor alle seizoenen)
+  for (const b of $('kies-seizoen').querySelectorAll('button')) {
+    const aan = b.dataset.waarde === zonStaat.seizoen; b.classList.toggle('aan', aan); b.setAttribute('aria-pressed', String(aan));
+  }
+  const s = res.seizoenen.find((x) => x.sleutel === zonStaat.seizoen);
+  const max = Math.max(...res.seizoenen.flatMap((x) => x.uren.map((u) => u.net + u.eigen + u.terug)));
+  zonStaven($('grafiek-zondag'), s.dagen ? s.uren : [], 'uur', { max });
+  const dagSom = (veld) => s.uren.reduce((a, u) => a + u[veld], 0);
+  const zonUren = s.uren.filter((u) => u.opwek > 0.05 * kwp(z)).map((u) => u.uur);
+  $('zon-dag-uitleg').textContent = !s.dagen ? `Geen stroomdata in de ${s.label.toLowerCase()} van deze periode.`
+    : `${s.label}, gemiddeld per dag (${s.dagen} dagen): verbruik ${fmt.m3(dagSom('verbruik'))} kWh, opwek ${fmt.m3(dagSom('opwek'))} kWh, `
+      + `waarvan ${fmt.m3(dagSom('eigen'))} kWh direct zelf gebruikt. `
+      + (zonUren.length ? `De panelen leveren vooral tussen ${zonUren[0]}:00 en ${zonUren[zonUren.length - 1] + 1}:00.` : '');
+
+  zonStaven($('grafiek-zonmaand'), res.rijen, 'maand');
+  terugverdienGrafiek($('grafiek-zonterug'), res.punten, res.terugverdientijd);
+  tekenVarianten(res, (cfg) => simuleerZon(dagen, cfg, ctx(cfg)));
+
+  const tbody = $('tabel-zon').querySelector('tbody'); tbody.replaceChildren();
+  for (const r of [...res.rijen].reverse()) {
+    const tr = el('tr');
+    cel(tr, periodeLabel(r.maand, 'maand') + (r.volledig ? '' : ` (${r.dagen} d)`));
+    for (const v of [r.verbruik, r.opwek, r.eigen, r.terug, r.net]) cel(tr, fmt.m3Heel(v));
+    cel(tr, fmt.euro(r.besparing), 'totaal');
+    tbody.append(tr);
+  }
+
+  const noten = [];
+  noten.push(`Opwek: ${z.weer === 'echt' && bron ? `werkelijke zoninstraling op het paneelvlak per uur (Open-Meteo, ${weerLocatie().naam})` : 'een gemiddeld jaar voor Midden-Nederland (ongeveer 960 kWh per kWp bij zuid, 35°), verdeeld over de uren met de zonnestand'}, min ${z.verlies}% systeemverlies.`);
+  if (res.gemiddeldeDagen > 0) noten.push(`Voor ${res.gemiddeldeDagen} dagen zonder weerdata (meestal de laatste dagen) is een gemiddelde dag gebruikt.`);
+  noten.push('Je verbruik per uur is geschat uit je dagverbruik; met een P1-meter of kwartierdata kan dit later precies.');
+  if (res.maandenTeller < 12) noten.push(`Er is stroomdata voor ${res.maandenTeller} van de 12 maanden; de jaarbedragen zijn daarnaar omgerekend.`);
+  if (res.bestaandeTerug > 1) noten.push('Je stroomdata bevat al teruglevering. Het verbruik in je meter is dan al verminderd met eigen opwek, dus deze simulatie onderschat je echte verbruik.');
+  if (res.zonderContract) noten.push('Op dagen zonder contract is het vaste vergelijkingstarief uit Kosten gebruikt.');
+  noten.push('Niet meegenomen: een thuisbatterij, schaduw, prijsstijgingen en een eventuele nieuwe omvormer (reken die mee bij onderhoud).');
+  $('zon-noot').textContent = noten.join(' ');
+}
+
+function tekenVarianten(huidig, reken) {
+  const tbody = $('tabel-varianten').querySelector('tbody'); tbody.replaceChildren();
+  const rij = (naam, cfg, res, index) => {
+    const tr = el('tr', null, index === null ? 'huidig' : '');
+    cel(tr, naam);
+    cel(tr, `${cfg.aantal}×${cfg.wp} Wp ${RICHTINGEN[cfg.richting].label.toLowerCase().replace(/ \(.*\)/, '')} ${cfg.helling}°`, 'klein');
+    cel(tr, fmt.m3Heel(res.jaar.opwek));
+    cel(tr, pctTekst(res.eigenPct));
+    cel(tr, fmt.euro(res.besparing), res.besparing >= 0 ? 'goed' : 'slecht');
+    cel(tr, fmt.euro(res.netto));
+    cel(tr, res.terugverdientijd === null ? 'niet' : `${fmt.jaren(res.terugverdientijd)} jaar`, 'totaal');
+    const td = el('td');
+    if (index !== null) {
+      const laad = el('button', 'Gebruik', 'knop'); laad.type = 'button'; laad.title = 'Deze instellingen bovenaan invullen'; laad.dataset.variant = String(index); laad.dataset.doe = 'laad';
+      const weg = el('button', '✕', 'knop'); weg.type = 'button'; weg.dataset.variant = String(index); weg.dataset.doe = 'weg';
+      weg.setAttribute('aria-label', `${naam} verwijderen`); weg.title = 'Verwijderen';
+      td.append(laad, document.createTextNode(' '), weg);
+    }
+    tr.append(td); tbody.append(tr);
+  };
+  rij('Huidige instellingen', zonStaat.inst, huidig, null);
+  zonStaat.varianten.forEach((v, i) => { const cfg = schoneZon({ ...zonStaat.inst, ...v }); rij(v.naam, cfg, reken(cfg), i); });
+  $('variant-form').hidden = zonStaat.varianten.length >= MAX_VARIANTEN;
+}
+
+function koppelZon() {
+  laadZonInstellingen();
+  $('kies-simsoort').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-waarde]'); if (!b) return;
+    zonStaat.soort = b.dataset.waarde === 'zon' ? 'zon' : 'wp'; bewaarZonInstellingen(); tekenSimulatie();
+  });
+  $('kies-seizoen').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-waarde]'); if (!b) return;
+    zonStaat.seizoen = b.dataset.waarde; bewaarZonInstellingen(); tekenZon();
+  });
+  $('zon-form').addEventListener('submit', (e) => e.preventDefault());
+  $('zon-form').addEventListener('change', (e) => {
+    if (e.target.id === 'kies-zonperiode') { zonStaat.periode = e.target.value; bewaarZonInstellingen(); tekenZon(); return; }
+    const i = e.target.closest('[data-zon]'); if (!i) return;
+    if (i.tagName === 'SELECT') { zonStaat.inst = schoneZon({ ...zonStaat.inst, [i.dataset.zon]: i.value }); bewaarZonInstellingen(); tekenZon(); return; }
+    const v = leesGetal(i.value);
+    const min = Number(i.min); const max = Number(i.max);
+    if (!(v === null && i.dataset.leeg === 'ja') && (v === null || !(Number.isFinite(v) && v >= min && v <= max))) {
+      melding('melding-zon', `Vul bij "${i.closest('label').textContent.trim()}" een waarde tussen ${min} en ${max} in.`, 'fout');
+      i.value = zonStaat.inst[i.dataset.zon] ?? ''; return;
+    }
+    melding('melding-zon', '');
+    zonStaat.inst = schoneZon({ ...zonStaat.inst, [i.dataset.zon]: v });
+    bewaarZonInstellingen(); tekenZon();
+  });
+  $('variant-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    const v = schoneVariant({ ...zonStaat.inst, naam: $('in-variantnaam').value });
+    if (!v) { melding('melding-zon', 'Geef de variant een naam.', 'fout'); return; }
+    zonStaat.varianten = [...zonStaat.varianten.filter((x) => x.naam !== v.naam), v].slice(0, MAX_VARIANTEN);
+    $('in-variantnaam').value = '';
+    melding('melding-zon', `Variant "${v.naam}" bewaard.`, 'ok');
+    bewaarZonInstellingen(); tekenZon();
+  });
+  $('tabel-varianten').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-variant]'); if (!b) return;
+    const v = zonStaat.varianten[Number(b.dataset.variant)]; if (!v) return;
+    if (b.dataset.doe === 'weg') zonStaat.varianten = zonStaat.varianten.filter((x) => x !== v);
+    else { zonStaat.inst = schoneZon({ ...zonStaat.inst, ...Object.fromEntries(VARIANT_VELDEN.map((k) => [k, v[k]])) }); $('in-variantnaam').value = v.naam; }
+    bewaarZonInstellingen(); tekenZon();
+  });
+}
+
 // ---------- gebeurtenissen ----------
 function koppel() {
   for (const t of TABS) $(`tab-${t}`).addEventListener('click', () => kiesTab(t));
   koppelGasprijs();
   koppelKosten();
   koppelSimulatie();
+  koppelZon(); // fix-18
   document.addEventListener('click', (e) => {
     const knop = e.target.closest('[data-actie]');
     if (!knop) return;

@@ -1,3 +1,4 @@
+/* fix-18: zonnepanelen (direct gebruikt, van het net, teruggeleverd) en keuze warmtepomp/zonnepanelen. */
 /* fix-17: tabblad Simulatie (staven nu/met warmtepomp, terugverdienlijn). */
 /* fix-15: stijlen voor contracten en netbeheer (onderaan). */
 /* fix-7: maandletters in de staven. */
@@ -53,13 +54,16 @@ h2 { font-size: 1.1rem; font-weight: 600; margin: 0; display: inline; }
 code { font-size: 0.85em; background: var(--raster); padding: 1px 4px; border-radius: 4px; }
 
 /* tabbladen */
-.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--rand); }
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--rand); overflow-x: auto; scrollbar-width: none; } /* fix-18: vijf tabbladen passen niet op een smalle telefoon */
 .tabs button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 10px 14px; font: inherit; color: var(--tekst-2); cursor: pointer; }
 .tabs button[aria-selected="true"] { color: var(--tekst); border-bottom-color: var(--accent); font-weight: 600; }
 .tabs button:focus-visible, .knop:focus-visible, .seg button:focus-visible, select:focus-visible, summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 [role="tabpanel"] { display: flex; flex-direction: column; gap: var(--gap); }
 [role="tabpanel"][hidden], #met-data[hidden], .leeg[hidden] { display: none; }
 #met-data { display: flex; flex-direction: column; gap: var(--gap); }
+/* fix-18: ruimte tussen de kaarten in Simulatie */
+#sim-met-data:not([hidden]), #zon-met-data:not([hidden]),
+#sim-wp:not([hidden]), #sim-zon:not([hidden]) { display: flex; flex-direction: column; gap: var(--gap); }
 
 /* kaarten en uitklappen */
 .card { background: var(--panel); border: 1px solid var(--rand); border-radius: var(--radius); padding: 18px 20px; min-width: 0; }
@@ -240,14 +244,15 @@ h3.sub { font-size: 0.95rem; margin: 18px 0 4px; }
 }
 
 /* fix-17: Simulatie */
-.balk.sim-nu { fill: var(--serie-1); }
-.balk.sim-nieuw { fill: var(--serie-3); }
-.sw-simnu { background: var(--serie-1); } .sw-simnieuw { background: var(--serie-3); }
+.sim-gas { fill: var(--gas); } .sim-stroom { fill: var(--serie-4); } /* fix-18: gas en stroom apart */
+.segment.sim-nu { fill-opacity: 0.45; } /* fix-18: lichte staaf = nu, volle staaf = met warmtepomp */
+.sw-simgas { background: var(--gas); } .sw-simstroom { background: var(--serie-4); }
+.sw-simnu { background: var(--tekst-2); opacity: 0.45; } .sw-simnieuw { background: var(--tekst-2); }
 .sim-lijn { stroke: var(--serie-3); }
 .sim-punt { fill: var(--serie-3); stroke: var(--panel); stroke-width: 2; }
 #sim-form select { font: inherit; padding: 6px 8px; border: 1px solid var(--rand); border-radius: 8px; background: var(--panel); color: var(--tekst); width: 100%; }
 
-#sim-tegels { margin-top: var(--gap); }
+#sim-tegels { margin-top: 0; } /* fix-18: ruimte komt nu uit de flex-gap */
 #sim-form .rij label { flex: 1; }
 #sim-form .muted.klein { margin: 0; }
 #type-form input[type="text"] { font: inherit; padding: 6px 8px; border: 1px solid var(--rand); border-radius: 8px; background: var(--panel); color: var(--tekst); min-width: 220px; flex: 1; max-width: 360px; }
@@ -255,3 +260,19 @@ h3.sub { font-size: 0.95rem; margin: 18px 0 4px; }
 #tabel-types tr.huidig td:first-child { font-style: italic; }
 #sim-form fieldset { align-content: start; }
 #tabel-types td:last-child { white-space: nowrap; }
+
+/* fix-18: Zonnepanelen */
+.zon-eigen { fill: var(--serie-3); } .zon-net { fill: var(--serie-1); } .zon-terug { fill: var(--serie-4); }
+.sw-zoneigen { background: var(--serie-3); } .sw-zonnet { background: var(--serie-1); } .sw-zonterug { background: var(--serie-4); }
+#zon-form select { font: inherit; padding: 6px 8px; border: 1px solid var(--rand); border-radius: 8px; background: var(--panel); color: var(--tekst); width: 100%; }
+#zon-form { grid-template-columns: repeat(auto-fit, minmax(196px, 1fr)); }
+#zon-form fieldset { align-content: start; }
+#zon-form .rij label { flex: 1; }
+#zon-form .muted.klein { margin: 0; }
+#variant-form input[type="text"] { font: inherit; padding: 6px 8px; border: 1px solid var(--rand); border-radius: 8px; background: var(--panel); color: var(--tekst); min-width: 220px; flex: 1; max-width: 360px; }
+#tabel-varianten td .knop { padding: 4px 10px; font-size: 0.85rem; }
+#tabel-varianten tr.huidig td:first-child { font-style: italic; }
+#tabel-varianten td:last-child { white-space: nowrap; }
+#paneel-simulatie > .bar { margin-bottom: var(--gap); }
+/* fix-18: tabbladen op een smalle telefoon */
+@media (max-width: 480px) { .tabs { gap: 0; } .tabs button { padding: 10px 7px; flex: none; font-size: 0.92rem; } }
