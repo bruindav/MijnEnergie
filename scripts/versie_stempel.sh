@@ -2,6 +2,7 @@
 # fix-4: zet bij publicatie een versienummer achter alle eigen CSS/JS-verwijzingen (?v=...),
 # zodat browsers na elke publicatie de nieuwe bestanden laden in plaats van oude uit hun cache.
 # fix-16: zet ook het fixnummer (bv. fix-15) in de voettekst; zonder derde argument "onbekend".
+# fix-19: ook help.html en privacy.html (stylesheet en voettekst).
 # Gebruik: scripts/versie_stempel.sh <map> <versie> [fix]   (de workflow doet dit op een kopie bij publicatie)
 set -euo pipefail
 MAP="$1"
@@ -16,7 +17,7 @@ sed -i -E \
   -e "s#src=\"js/([A-Za-z0-9_.-]+\.js)\"#src=\"js/\1?v=${VERSIE}\"#g" \
   -e "s#__VERSIE__#${VERSIE}#g" \
   -e "s#__FIX__#${FIX}#g" \
-  "$MAP/index.html"
+  "$MAP/index.html" "$MAP/help.html" "$MAP/privacy.html"
 
 # JS-modules: statische en dynamische imports van eigen bestanden
 for f in "$MAP"/js/*.js; do
