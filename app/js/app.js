@@ -1,4 +1,5 @@
 // fix-20: P1-meter: standen uit Firestore omrekenen naar dagen (aanvullen) en verbruik per uur van één dag tonen.
+// fix-22: zonnepanelen: thuisbatterij(en) kiezen, kaart Thuisbatterij met aantal en types.
 // fix-21: zonnepanelen: paneeltype en omvormertype kiezen of eigen datasheetwaarden; types vergelijken; verliezen per oorzaak.
 // fix-18: Simulatie: keuze hybride warmtepomp of zonnepanelen; zonnepanelen-simulatie per uur (zon.js).
 // fix-17: tabblad Simulatie (hybride warmtepomp: kosten en terugverdientijd; warm water/koken en stroomprijs instelbaar).
@@ -35,7 +36,8 @@ import {
   haalInstraling, zonPeriodes, stroomInPeriode, simuleerZon, SEIZOENEN,
   PANELEN, OMVORMERS, OMVORMER_SOORTEN, SCHADUW, PANEEL_VELDEN, OMVORMER_VELDEN, kiesPaneel, kiesOmvormer,
   oppervlak, omvormerKosten, investeringIndicatie,
-} from './zon.js'; // fix-18, fix-21
+  BATTERIJEN, BATTERIJ_VELDEN, kiesBatterij, batterijKosten,
+} from './zon.js'; // fix-18, fix-21, fix-22
 import { LokaleOpslag, exporteerBackup, leesBackup, HOOFDADRES, schoneNaam, nieuwAdresId } from './opslag.js';
 import { firebaseConfig } from './firebase-config.js';
 
@@ -1572,6 +1574,13 @@ async function tekenZon() {
   vulSelect($('kies-zonpaneel'), [...Object.entries(PANELEN).map(([k, r]) => [k, r.label]), ['eigen', 'Eigen waarden (datasheet)']], z.paneel);
   vulSelect($('kies-zonomvormer'), [...Object.entries(OMVORMERS).map(([k, r]) => [k, r.label]), ['eigen', 'Eigen waarden (datasheet)']], z.omvormer);
   if (!$('kies-zonomvsoort').options.length) vulSelect($('kies-zonomvsoort'), Object.entries(OMVORMER_SOORTEN).map(([k, r]) => [k, r.label]), z.omvSoort);
+  vulSelect($('kies-zonbatterij'), [...Object.entries(BATTERIJEN).map(([k, r]) => [k, r.label]), ['eigen', 'Eigen waarden']], z.batterij); // fix-22
+  for (const b of $('zon-form').querySelectorAll('[data-zon^="bat"]:not([data-zon="batAantal"])')) b.disabled = z.batAantal === 0;
+  $('zon-bat-uitleg').textContent = z.batAantal === 0
+    ? 'Geen batterij. Vul een aantal in om te zien wat een of meer batterijen opleveren; de kaart Thuisbatterij hieronder vergelijkt het alvast.'
+    : `${z.batAantal} × ${String(z.batKwh).replace('.', ',')} kWh = ${String(Math.round(((z.batAantal * z.batKwh * z.batBruikbaar) / 100) * 10) / 10).replace('.', ',')} kWh bruikbaar, `
+      + `${String(Math.round(z.batAantal * z.batVermogen * 10) / 10).replace('.', ',')} kW. Kosten ${fmt.euro(batterijKosten(z))}, na ${z.batLevensduur} jaar opnieuw ${fmt.euro(z.batAantal * z.batPrijs)}. `
+      + 'Een stekkerbatterij mag in een gewoon stopcontact maximaal ongeveer 800 W; meer vermogen vraagt een eigen groep.';
   if (!$('kies-zonschaduw').options.length) vulSelect($('kies-zonschaduw'), Object.entries(SCHADUW).map(([k, r]) => [k, r.label]), z.schaduw);
   for (const i of $('zon-form').querySelectorAll('[data-zon]')) if (document.activeElement !== i) i.value = z[i.dataset.zon] ?? '';
   const periodes = zonPeriodes(stroom);
@@ -1616,14 +1625,17 @@ async function tekenZon() {
   besp.querySelector('.big').classList.add(res.besparing >= 0 ? 'goed' : 'slecht');
   tegels.append(
     tegel('Opwek per jaar', fmt.m3Heel(j.opwek), 'kWh', null, null, `${fmt.m3Heel(res.specifiek)} kWh per kWp; je verbruikt ${kwhTekst(j.verbruik)}`),
-    tegel('Direct zelf gebruikt', pctTekst(res.eigenPct), '', null, null, `van de opwek (${kwhTekst(j.eigen)}); ${kwhTekst(j.terug)} gaat terug het net op`),
+    tegel(z.batAantal ? 'Zelf gebruikt' : 'Direct zelf gebruikt', pctTekst(res.eigenPct), '', null, null, z.batAantal
+      ? `van de opwek (${kwhTekst(j.eigen)} direct, ${kwhTekst(j.laad)} via de batterij); ${kwhTekst(j.terug)} gaat terug het net op`
+      : `van de opwek (${kwhTekst(j.eigen)}); ${kwhTekst(j.terug)} gaat terug het net op`),
     tegel('Zelf opgewekt', pctTekst(res.zelfPct), '', null, null, `van je verbruik; de rest (${kwhTekst(j.net)}) haal je van het net`),
     besp,
     tegel('Terugverdientijd', res.terugverdientijd === null ? '—' : fmt.jaren(res.terugverdientijd), res.terugverdientijd === null ? '' : 'jaar', null, null,
-      `investering ${fmt.euro(res.netto)}; na ${z.levensduur} jaar ${res.levensduurSaldo >= 0 ? 'winst' : 'verlies'} ${fmt.euro(Math.abs(res.levensduurSaldo))}`),
+      `investering ${fmt.euro(res.netto)}${z.batAantal ? ' incl. batterij' : ''}; na ${z.levensduur} jaar ${res.levensduurSaldo >= 0 ? 'winst' : 'verlies'} ${fmt.euro(Math.abs(res.levensduurSaldo))}`),
   );
   const marge = z.vergoeding - z.terugkosten;
-  $('zon-samenvatting').textContent = `Direct zelf gebruikte stroom bespaart ${fmt.euro(j.eigenEuro)} per jaar (gemiddeld € ${fmt.eff(j.eigen > 0 ? j.eigenEuro / j.eigen : 0)} per kWh). `
+  const zelf = j.eigen + j.uit; // fix-22: direct en via de batterij
+  $('zon-samenvatting').textContent = `${z.batAantal ? 'Zelf gebruikte stroom (direct en uit de batterij)' : 'Direct zelf gebruikte stroom'} bespaart ${fmt.euro(j.eigenEuro)} per jaar (gemiddeld € ${fmt.eff(zelf > 0 ? j.eigenEuro / zelf : 0)} per kWh). `
     + `Teruglevering levert vanaf 2027 ${marge >= 0 ? '' : 'min '}${fmt.euro(Math.abs(j.terug * marge))} per jaar op (€ ${fmt.eff(marge)} per kWh na terugleverkosten). `
     + (res.terugverdientijd === null ? `Met deze instellingen verdien je de investering binnen ${z.levensduur} jaar niet terug.` : `Je verdient de investering terug in ${jarenTekst(res.terugverdientijd)}.`);
 
@@ -1632,25 +1644,27 @@ async function tekenZon() {
     const aan = b.dataset.waarde === zonStaat.seizoen; b.classList.toggle('aan', aan); b.setAttribute('aria-pressed', String(aan));
   }
   const s = res.seizoenen.find((x) => x.sleutel === zonStaat.seizoen);
-  const max = Math.max(...res.seizoenen.flatMap((x) => x.uren.map((u) => u.net + u.eigen + u.terug)));
+  const max = Math.max(...res.seizoenen.flatMap((x) => x.uren.map((u) => u.net + u.eigen + u.terug + u.uit + u.laad)));
+  for (const l of document.querySelectorAll('.zon-bat-legenda')) l.hidden = z.batAantal === 0; // fix-22
   zonStaven($('grafiek-zondag'), s.dagen ? s.uren : [], 'uur', { max });
   const dagSom = (veld) => s.uren.reduce((a, u) => a + u[veld], 0);
   const zonUren = s.uren.filter((u) => u.opwek > 0.05 * kwp(z)).map((u) => u.uur);
   $('zon-dag-uitleg').textContent = !s.dagen ? `Geen stroomdata in de ${s.label.toLowerCase()} van deze periode.`
     : `${s.label}, gemiddeld per dag (${s.dagen} dagen): verbruik ${fmt.m3(dagSom('verbruik'))} kWh, opwek ${fmt.m3(dagSom('opwek'))} kWh, `
-      + `waarvan ${fmt.m3(dagSom('eigen'))} kWh direct zelf gebruikt. `
+      + `waarvan ${fmt.m3(dagSom('eigen'))} kWh direct zelf gebruikt${z.batAantal ? ` en ${fmt.m3(dagSom('uit'))} kWh uit de batterij` : ''}. `
       + (zonUren.length ? `De panelen leveren vooral tussen ${zonUren[0]}:00 en ${zonUren[zonUren.length - 1] + 1}:00.` : '');
 
   zonStaven($('grafiek-zonmaand'), res.rijen, 'maand');
   terugverdienGrafiek($('grafiek-zonterug'), res.punten, res.terugverdientijd);
   tekenVarianten(res, (cfg) => simuleerZon(dagen, cfg, ctx(cfg)));
   tekenZonTypen(res, (cfg) => simuleerZon(dagen, cfg, ctx(cfg))); // fix-21
+  tekenBatterij(res, (cfg) => simuleerZon(dagen, cfg, ctx(cfg))); // fix-22
 
   const tbody = $('tabel-zon').querySelector('tbody'); tbody.replaceChildren();
   for (const r of [...res.rijen].reverse()) {
     const tr = el('tr');
     cel(tr, periodeLabel(r.maand, 'maand') + (r.volledig ? '' : ` (${r.dagen} d)`));
-    for (const v of [r.verbruik, r.opwek, r.eigen, r.terug, r.net]) cel(tr, fmt.m3Heel(v));
+    for (const v of [r.verbruik, r.opwek, r.eigen, r.uit, r.terug, r.net]) cel(tr, fmt.m3Heel(v)); // fix-22: uit de batterij
     cel(tr, fmt.euro(r.besparing), 'totaal');
     tbody.append(tr);
   }
@@ -1663,7 +1677,8 @@ async function tekenZon() {
   if (res.maandenTeller < 12) noten.push(`Er is stroomdata voor ${res.maandenTeller} van de 12 maanden; de jaarbedragen zijn daarnaar omgerekend.`);
   if (res.bestaandeTerug > 1) noten.push('Je stroomdata bevat al teruglevering. Het verbruik in je meter is dan al verminderd met eigen opwek, dus deze simulatie onderschat je echte verbruik.');
   if (res.zonderContract) noten.push('Op dagen zonder contract is het vaste vergelijkingstarief uit Kosten gebruikt.');
-  noten.push('Niet meegenomen: een thuisbatterij en prijsstijgingen.');
+  if (z.batAantal) noten.push(`De batterij laadt alleen met eigen zonnestroom en ontlaadt zodra je meer verbruikt dan de panelen leveren (${Math.round(res.cycli)} volle cycli per jaar). Sluipverbruik ${kwhTekst(j.sluip)} per jaar.`);
+  noten.push('Niet meegenomen: prijsstijgingen en handelen met de batterij op een dynamisch contract.');
   $('zon-noot').textContent = noten.join(' ');
 }
 
@@ -1725,12 +1740,68 @@ function tekenZonTypen(huidig, reken) {
     + 'Low-light-waarden staan zelden op een datasheet; waar ze ontbreken zijn ze geschat naar techniek. Vraag je installateur om het datasheet en vul de echte waarden in bij Eigen waarden.';
 }
 
+// ---------- fix-22: thuisbatterij ----------
+/** Terugverdientijd van alleen de batterij: kosten tegen de extra besparing, met vervanging; null als dat niet lukt binnen de levensduur van de panelen. */
+function batterijTerug(kosten, extra, cfg) {
+  if (kosten <= 0) return 0;
+  let saldo = -kosten;
+  for (let j = 1; j <= cfg.levensduur; j++) {
+    const opbrengst = extra * (1 - cfg.degradatie / 100) ** (j - 1) - (j % cfg.batLevensduur === 0 && j < cfg.levensduur ? cfg.batAantal * cfg.batPrijs : 0);
+    const vorig = saldo; saldo += opbrengst;
+    if (saldo >= 0 && opbrengst > 0) return j - 1 + (-vorig / opbrengst);
+  }
+  return null;
+}
+function tekenBatterij(huidig, reken) {
+  const z = zonStaat.inst;
+  const zonder = z.batAantal === 0 ? huidig : reken({ ...z, batAantal: 0 });
+  const rij = (tbody, naam, cfg, res, knop, isHuidig) => {
+    const tr = el('tr', null, isHuidig ? 'huidig' : '');
+    cel(tr, naam);
+    cel(tr, cfg.batAantal ? `${String(Math.round(((cfg.batAantal * cfg.batKwh * cfg.batBruikbaar) / 100) * 10) / 10).replace('.', ',')} kWh` : '—', 'klein');
+    cel(tr, pctTekst(res.zelfPct));
+    cel(tr, kwhTekst(res.jaar.terug));
+    cel(tr, cfg.batAantal ? `${kwhTekst(res.jaar.uit)} (${Math.round(res.cycli)} cycli)` : '—', 'klein');
+    const extra = res.besparing - zonder.besparing;
+    cel(tr, cfg.batAantal ? fmt.euro(extra) : '—', cfg.batAantal ? (extra >= 0 ? 'goed' : 'slecht') : '');
+    const kosten = batterijKosten(cfg);
+    cel(tr, cfg.batAantal ? fmt.euro(kosten) : '—');
+    const tijd = cfg.batAantal ? batterijTerug(kosten, extra, cfg) : null;
+    cel(tr, !cfg.batAantal ? '—' : (tijd === null ? `niet in ${cfg.levensduur} jaar` : `${fmt.jaren(tijd)} jaar`), 'totaal');
+    const td = el('td');
+    if (!isHuidig) {
+      const b = el('button', 'Kies', 'knop'); b.type = 'button'; b.title = 'Deze batterij bovenaan invullen';
+      Object.assign(b.dataset, knop); td.append(b);
+    }
+    tr.append(td); tbody.append(tr);
+  };
+  const naamType = z.batterij === 'eigen' ? 'eigen batterij' : BATTERIJEN[z.batterij].label.replace(/ \(.*\)$/, '');
+  const tbA = $('tabel-zonbataantal').querySelector('tbody'); tbA.replaceChildren();
+  for (const n of [0, 1, 2, 3, 4]) {
+    const cfg = { ...z, batAantal: n };
+    rij(tbA, n === 0 ? 'Geen batterij' : `${n} × ${naamType}`, cfg, n === z.batAantal ? huidig : reken(cfg), { batAantal: String(n) }, n === z.batAantal);
+  }
+  if (z.batAantal > 4) rij(tbA, `${z.batAantal} × ${naamType}`, z, huidig, {}, true);
+  const n = Math.max(1, z.batAantal);
+  $('zon-battype-kop').textContent = `Batterijtypes (${n} stuks)`;
+  const tbT = $('tabel-zonbattype').querySelector('tbody'); tbT.replaceChildren();
+  const sleutels = [...(z.batterij === 'eigen' ? ['eigen'] : []), ...Object.keys(BATTERIJEN)];
+  for (const k of sleutels) {
+    const cfg = k === 'eigen' ? { ...z, batAantal: n } : kiesBatterij({ ...z, batAantal: n }, k);
+    const isHuidig = k === z.batterij && z.batAantal > 0;
+    rij(tbT, k === 'eigen' ? 'Eigen waarden' : BATTERIJEN[k].label, cfg, isHuidig ? huidig : reken(cfg), { batterij: k, batAantal: String(n) }, isHuidig);
+  }
+  $('zon-bat-noot').textContent = 'Extra besparing = wat de batterij per jaar bovenop de panelen oplevert (vanaf 2027, zonder saldering): stroom die je anders terugleverde '
+    + 'gebruik je later zelf, min laadverlies en sluipverbruik. Batterij terugverdiend = kosten van de batterij tegen die extra besparing, met vervanging na de ingestelde jaren. '
+    + 'Met saldering (t/m 2026) levert een batterij vrijwel niets op. Prijzen en specificaties zijn indicaties (december 2026, fabrikanten en Nederlandse prijsvergelijkers).';
+}
+
 function tekenVarianten(huidig, reken) {
   const tbody = $('tabel-varianten').querySelector('tbody'); tbody.replaceChildren();
   const rij = (naam, cfg, res, index) => {
     const tr = el('tr', null, index === null ? 'huidig' : '');
     cel(tr, naam);
-    cel(tr, `${cfg.aantal}×${cfg.wp} Wp ${RICHTINGEN[cfg.richting].label.toLowerCase().replace(/ \(.*\)/, '')} ${cfg.helling}°, ${typeNaam(cfg)}`, 'klein');
+    cel(tr, `${cfg.aantal}×${cfg.wp} Wp ${RICHTINGEN[cfg.richting].label.toLowerCase().replace(/ \(.*\)/, '')} ${cfg.helling}°, ${typeNaam(cfg)}${cfg.batAantal ? `, ${cfg.batAantal} × ${String(cfg.batKwh).replace('.', ',')} kWh batterij` : ''}`, 'klein');
     cel(tr, fmt.m3Heel(res.jaar.opwek));
     cel(tr, pctTekst(res.eigenPct));
     cel(tr, fmt.euro(res.besparing), res.besparing >= 0 ? 'goed' : 'slecht');
@@ -1768,7 +1839,8 @@ function koppelZon() {
     // fix-21: een type kiezen vult de datasheetwaarden; een eigen waarde zet de keuze op "Eigen waarden"
     if (veld === 'paneel') { zonStaat.inst = kiesPaneel(zonStaat.inst, i.value); bewaarZonInstellingen(); tekenZon(); return; }
     if (veld === 'omvormer') { zonStaat.inst = kiesOmvormer(zonStaat.inst, i.value); bewaarZonInstellingen(); tekenZon(); return; }
-    const eigen = PANEEL_VELDEN.includes(veld) ? { paneel: 'eigen' } : (OMVORMER_VELDEN.includes(veld) ? { omvormer: 'eigen' } : {});
+    if (veld === 'batterij') { zonStaat.inst = kiesBatterij(zonStaat.inst, i.value); bewaarZonInstellingen(); tekenZon(); return; } // fix-22
+    const eigen = PANEEL_VELDEN.includes(veld) ? { paneel: 'eigen' } : (OMVORMER_VELDEN.includes(veld) ? { omvormer: 'eigen' } : (BATTERIJ_VELDEN.includes(veld) ? { batterij: 'eigen' } : {}));
     if (i.tagName === 'SELECT') { zonStaat.inst = schoneZon({ ...zonStaat.inst, ...eigen, [veld]: i.value }); bewaarZonInstellingen(); tekenZon(); return; }
     const v = leesGetal(i.value);
     const min = Number(i.min); const max = Number(i.max);
@@ -1784,6 +1856,12 @@ function koppelZon() {
   $('knop-zonindicatie').addEventListener('click', (e) => {
     const w = Number(e.currentTarget.dataset.waarde); if (!Number.isFinite(w)) return;
     zonStaat.inst = schoneZon({ ...zonStaat.inst, investering: w }); bewaarZonInstellingen(); tekenZon();
+  });
+  $('zon-batterij').addEventListener('click', (e) => { // fix-22
+    const b = e.target.closest('button[data-bat-aantal]'); if (!b) return;
+    let z = schoneZon({ ...zonStaat.inst, batAantal: Number(b.dataset.batAantal) });
+    if (b.dataset.batterij && b.dataset.batterij !== 'eigen') z = kiesBatterij(z, b.dataset.batterij);
+    zonStaat.inst = z; bewaarZonInstellingen(); tekenZon();
   });
   $('zon-typen').addEventListener('click', (e) => {
     const b = e.target.closest('button[data-type]'); if (!b) return;

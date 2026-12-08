@@ -1,4 +1,4 @@
-<!-- fix-1, bijgewerkt in fix-5, fix-6, fix-9, fix-12, fix-13, fix-14, fix-15, fix-17, fix-18 en fix-21 -->
+<!-- fix-1, bijgewerkt in fix-5, fix-6, fix-9, fix-12, fix-13, fix-14, fix-15, fix-17, fix-18, fix-21 en fix-22 -->
 # Rekenregels
 
 Overgenomen uit het eerdere gasdashboard. De app en de scripts volgen deze regels.
@@ -82,6 +82,16 @@ Per uur en per richting, met G = instraling op het paneelvlak (W/m²) en T = luc
 - **Investering (indicatie):** aantal × Wp × prijs per Wp + omvormer (vast + per paneel) + aantal × installatie per paneel. De vergelijkingstabellen gebruiken deze indicatie voor elke rij; bovenaan geldt de ingevulde investering (knop "Indicatie overnemen").
 - **Vervanging omvormer:** in elk jaar dat een veelvoud is van "vervangen na" en kleiner dan de levensduur gaan de omvormerkosten van het saldo af.
 - **Lijst met types:** indicaties december 2026 uit datasheets en Nederlandse prijsvergelijkers. Low-lightwaarden staan zelden op datasheets; waar ze ontbreken zijn ze geschat naar techniek (PERC 4,5%, TOPCon 3,5%, back contact 2,5-3%, HJT 2%).
+
+### Thuisbatterij (fix-22)
+- **Opslag:** aantal × kWh × bruikbaar %. **Vermogen:** aantal × kW (laden en ontladen). **Rendement heen en terug** η: laden telt × √η, ontladen ÷ √η.
+- **Per uur, op volgorde van de dagen** (de laadtoestand loopt door van dag tot dag, begint leeg): eerst het sluipverbruik (aantal × W) uit de batterij, of van het net als die leeg is. Dan direct gebruik zoals zonder batterij; het overschot laadt de batterij (tot vermogen en ruimte), de rest gaat het net op. Bij een tekort ontlaadt de batterij (tot vermogen en inhoud), de rest komt van het net.
+- **Waarde:** (verbruik − van het net) × stroomprijs van die dag + teruggeleverd × (vergoeding − terugleverkosten). Het sluipverbruik van het net telt als extra verbruik.
+- **Zelf gebruikt** = (opwek − teruggeleverd) ÷ opwek; **zelf opgewekt** = (direct + uit de batterij) ÷ verbruik. **Cycli** = uit de batterij ÷ bruikbare opslag.
+- **Terugverdienen (totaal):** investering panelen + aantal × prijs + installatie; in elk jaar dat een veelvoud is van "vervangen na" (en kleiner dan de levensduur van de panelen) nog eens aantal × prijs.
+- **Batterij terugverdiend:** kosten van de batterij tegen de extra besparing (met batterij − zonder), met dezelfde degradatie en vervanging; "niet" als dat niet lukt binnen de levensduur van de panelen.
+- Niet meegenomen: laden van het net en handelen op een dynamisch contract, slijtage van de opslag, en dat je verbruik per uur geschat is uit je dagverbruik (met P1- of kwartierdata wordt dit preciezer).
+- **Lijst met batterijen:** indicaties december 2026 (fabrikanten, Nederlandse prijsvergelijkers).
 
 ## Bekende beperkingen
 - Het prijsplafond van 2023 (€1,45/m³ tot 1.200 m³) zit niet in de vergelijking, dus het voordeel over 2023 is waarschijnlijk iets overschat.
