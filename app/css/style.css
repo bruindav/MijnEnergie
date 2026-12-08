@@ -1,3 +1,4 @@
+/* fix-21: zonnepanelen: velden voor paneeltype en omvormer, tabellen om types te vergelijken. */
 /* fix-19: Help-link bovenin en opmaak van de pagina's Help en Disclaimer en privacy (onderaan). */
 /* fix-18: zonnepanelen (direct gebruikt, van het net, teruggeleverd) en keuze warmtepomp/zonnepanelen. */
 /* fix-17: tabblad Simulatie (staven nu/met warmtepomp, terugverdienlijn). */
@@ -299,3 +300,11 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .doc .inhoud ol { columns: 2; column-gap: 32px; padding-left: 20px; }
 .doc .doc-tip { background: var(--raster); border-radius: 8px; padding: 10px 12px; }
 @media (max-width: 560px) { .doc .inhoud ol { columns: 1; } }
+/* fix-21: paneeltype en omvormer */
+#zon-form .rij { align-items: end; }
+@media (min-width: 760px) { #zon-form fieldset.breed { grid-column: span 2; } }
+#knop-zonindicatie { justify-self: start; }
+#zon-typen td .knop { padding: 4px 10px; font-size: 0.85rem; }
+#zon-typen tr.huidig td:first-child { font-weight: 600; }
+#zon-typen h3.sub { margin-top: 20px; }
+#tabel-zonverlies td:last-child, #tabel-zonverlies th:last-child { text-align: left; }

@@ -3,6 +3,8 @@
 // Verbruik per uur: het dagverbruik (normaal- en dalregister) verdeeld met een uurprofiel.
 // Opwek per uur: instraling op het paneelvlak van die dag (Open-Meteo, werkelijk weer) of een gemiddeld jaar.
 // Zie docs/rekenregels.md, "Simulatie: zonnepanelen".
+// fix-21: paneeltype (rendement, low-light bij 200 W/m², temperatuurcoëfficiënt, prijs per Wp) en omvormertype
+// (string, optimizers, micro; deellastrendement, vermogen, schaduw) per uur doorgerekend; vervanging omvormer in het terugverdienen.
 import { stroomPrijsPerKwh } from './kosten.js';
 
 export const RICHTINGEN = {
@@ -22,31 +24,88 @@ export const PROFIELEN = {
   avond: { label: "Vooral 's avonds", uren: [30, 25, 22, 21, 21, 22, 28, 36, 34, 30, 28, 28, 28, 28, 28, 32, 45, 68, 80, 80, 75, 68, 58, 45] },
 };
 
-// Gemiddelde opbrengst in Midden-Nederland per maand (kWh per kWp), zuid, 35°, inclusief 14% systeemverlies.
+// Gemiddelde opbrengst in Midden-Nederland per maand (kWh per kWp), zuid, 35°, inclusief alle verliezen.
 // Afgerond naar het langjarig gemiddelde van PVGIS/KNMI voor De Bilt (ongeveer 960 kWh per kWp per jaar).
 export const GEMIDDELD_KWH_PER_KWP = [24, 42, 76, 114, 134, 133, 134, 117, 86, 57, 28, 18];
-const REF_VERLIES = 14;
+// fix-21: het model past zelf de verliezen toe (low-light, temperatuur, schaduw, overig, omvormer). REF_FACTOR rekent de
+// 960 kWh/kWp terug naar instraling zonder verliezen, zo gekalibreerd dat een gangbaar TOPCon-paneel met string-omvormer,
+// zonder schaduw en met 5% overig verlies weer op ongeveer 960 kWh/kWp uitkomt.
+const REF_FACTOR = 0.882;
+// fix-21: gemiddelde luchttemperatuur De Bilt per maand (KNMI 1991-2020, afgerond) en het verschil dag/nacht (halve slingering).
+const GEM_TEMP = [3.6, 3.9, 6.5, 9.8, 13.4, 16.2, 18.4, 18.0, 15.0, 11.1, 7.0, 4.2];
+const TEMP_SLINGER = [2.5, 3, 4, 5, 5.5, 5.5, 5.5, 5.5, 4.5, 3.5, 2.5, 2];
+// fix-21: celtemperatuur = luchttemperatuur + K × instraling (°C per W/m²); ongeveer een paneel op een schuin dak (NOCT 45-46 °C).
+const CEL_K = 0.032;
+
+// ---------- fix-21: paneel- en omvormertypes ----------
+// Indicaties december 2026, afgerond, uit datasheets van de fabrikanten en Nederlandse prijsvergelijkers.
+// Low-light = hoeveel procent het rendement lager is bij 200 W/m² dan bij 1000 W/m² (STC). Fabrikanten geven dat zelden;
+// waar het ontbreekt is het geschat naar techniek (PERC 4-5%, TOPCon 3-4%, back contact 2,5-3%, HJT 2%).
+// Prijs per Wp: alleen het paneel (hardware), incl. btw-vrij tarief voor woningen; installatie staat apart.
+export const PANELEN = {
+  topcon: { label: 'Gangbaar paneel (n-type TOPCon)', wp: 440, rendement: 22.5, lowlight: 3.5, tempco: -0.3, degradatie: 0.4, prijsWp: 0.5 },
+  jinko: { label: 'Jinko Tiger Neo (TOPCon)', wp: 445, rendement: 22.8, lowlight: 3.5, tempco: -0.29, degradatie: 0.4, prijsWp: 0.55 },
+  ja: { label: 'JA Solar DeepBlue 4.0 (TOPCon)', wp: 440, rendement: 22.5, lowlight: 3.5, tempco: -0.29, degradatie: 0.4, prijsWp: 0.55 },
+  longi: { label: 'LONGi Hi-MO 6 / X6 (back contact)', wp: 450, rendement: 22.8, lowlight: 3, tempco: -0.29, degradatie: 0.4, prijsWp: 0.6 },
+  aiko: { label: 'Aiko Neostar (ABC, back contact)', wp: 460, rendement: 23.6, lowlight: 2.5, tempco: -0.26, degradatie: 0.35, prijsWp: 0.65 },
+  rec: { label: 'REC Alpha Pure-R (HJT)', wp: 430, rendement: 22.3, lowlight: 2, tempco: -0.24, degradatie: 0.25, prijsWp: 0.8 },
+  maxeon: { label: 'Maxeon 7 (IBC, voorheen SunPower)', wp: 440, rendement: 23, lowlight: 2.5, tempco: -0.27, degradatie: 0.25, prijsWp: 0.85 },
+  perc: { label: 'Ouder of budget PERC-paneel', wp: 410, rendement: 21, lowlight: 4.5, tempco: -0.35, degradatie: 0.55, prijsWp: 0.4 },
+};
+export const PANEEL_VELDEN = ['wp', 'rendement', 'lowlight', 'tempco', 'degradatie', 'prijsWp'];
+
+export const OMVORMER_SOORTEN = {
+  string: { label: 'String-omvormer', paneelniveau: false },
+  optimizer: { label: 'String met optimizers', paneelniveau: true },
+  micro: { label: 'Micro-omvormers', paneelniveau: true },
+};
+// rendement = Europees gewogen rendement; deellast = rendement bij 10% van het vermogen; vermogen = AC-vermogen als % van de Wp.
+// prijs = vaste prijs (omvormer, gateway), prijsPaneel = per paneel (optimizer of micro); levensduur = tot vervanging.
+export const OMVORMERS = {
+  string: { label: 'String-omvormer (SMA, Huawei, GoodWe, Fronius)', omvSoort: 'string', omvRendement: 97.5, omvDeellast: 94.5, omvVermogen: 90, omvPrijs: 900, omvPrijsPaneel: 0, omvLevensduur: 13 },
+  stringBudget: { label: 'String-omvormer budget (Growatt e.d.)', omvSoort: 'string', omvRendement: 97, omvDeellast: 93, omvVermogen: 90, omvPrijs: 600, omvPrijsPaneel: 0, omvLevensduur: 12 },
+  optimizer: { label: 'String + optimizers (SolarEdge)', omvSoort: 'optimizer', omvRendement: 97.5, omvDeellast: 94.5, omvVermogen: 90, omvPrijs: 1100, omvPrijsPaneel: 60, omvLevensduur: 13 },
+  micro: { label: 'Micro-omvormers (Enphase IQ8/IQ9)', omvSoort: 'micro', omvRendement: 97, omvDeellast: 94.5, omvVermogen: 87, omvPrijs: 250, omvPrijsPaneel: 190, omvLevensduur: 25 },
+  microBudget: { label: 'Micro-omvormers budget (Hoymiles, APsystems)', omvSoort: 'micro', omvRendement: 96.5, omvDeellast: 93, omvVermogen: 90, omvPrijs: 100, omvPrijsPaneel: 90, omvLevensduur: 20 },
+};
+export const OMVORMER_VELDEN = ['omvSoort', 'omvRendement', 'omvDeellast', 'omvVermogen', 'omvPrijs', 'omvPrijsPaneel', 'omvLevensduur'];
+
+// Schaduw en ongelijke instraling: verlies in % van de opwek (incl. 'mismatch' tussen panelen).
+// Met optimizers of micro's zakt alleen het beschaduwde paneel in; bij een string zakt de hele string mee.
+// Grove waarden uit praktijkstudies (NREL, Fraunhofer): paneelniveau wint ongeveer de helft van het schaduwverlies terug.
+export const SCHADUW = {
+  geen: { label: 'Geen schaduw', string: 1, paneel: 0.5 },
+  licht: { label: 'Een beetje (schoorsteen of dakkapel, deel van de dag)', string: 8, paneel: 3.5 },
+  veel: { label: 'Veel (boom of gebouw, meerdere uren per dag)', string: 20, paneel: 9 },
+};
 
 export const STANDAARD_ZON = {
   aantal: 10, // panelen
-  wp: 430, // wattpiek per paneel
+  paneel: 'topcon', // fix-21: sleutel uit PANELEN of 'eigen'
+  ...PANELEN.topcon, // wp, rendement, lowlight, tempco, degradatie, prijsWp
+  omvormer: 'string', // fix-21: sleutel uit OMVORMERS of 'eigen'
+  ...OMVORMERS.string,
+  schaduw: 'geen',
   richting: 'zuid',
   helling: 35, // graden (0 = plat)
-  verlies: 14, // % systeemverlies: omvormer, kabels, vuil, temperatuur
-  degradatie: 0.4, // % minder opbrengst per jaar
+  overig: 5, // fix-21: % overig verlies: kabels, vuil, sneeuw, afwijking van de opgegeven Wp
   levensduur: 25, // jaar
+  installatie: 120, // fix-21: € per paneel voor montage, bekabeling en arbeid (indicatie)
   investering: 4500, // € incl. installatie (0% btw op zonnepanelen bij woningen)
-  onderhoud: 0, // € per jaar (bijv. reservering voor een nieuwe omvormer)
+  onderhoud: 0, // € per jaar
   vergoeding: 0.06, // € terugleververgoeding per kWh vanaf 2027
   terugkosten: 0.05, // € terugleverkosten per kWh
   stroomPrijs: null, // eigen € per kWh incl. alles; null = uit het contract
   profiel: 'standaard',
   weer: 'echt', // 'echt' (Open-Meteo) of 'gemiddeld'
 };
+delete STANDAARD_ZON.label;
 
 const GRENZEN = {
-  aantal: [1, 200], wp: [50, 1000], helling: [0, 90], verlies: [0, 50], degradatie: [0, 3], levensduur: [5, 40],
+  aantal: [1, 200], wp: [50, 1000], helling: [0, 90], overig: [0, 50], degradatie: [0, 3], levensduur: [5, 40],
   investering: [0, 200000], onderhoud: [0, 5000], vergoeding: [0, 1], terugkosten: [0, 1], stroomPrijs: [0, 5],
+  rendement: [10, 30], lowlight: [0, 15], tempco: [-0.6, 0], prijsWp: [0, 5], installatie: [0, 2000],
+  omvRendement: [80, 99.9], omvDeellast: [60, 99.9], omvVermogen: [30, 200], omvPrijs: [0, 20000], omvPrijsPaneel: [0, 1000], omvLevensduur: [3, 40],
 };
 
 export function schoneZon(s) {
@@ -61,19 +120,58 @@ export function schoneZon(s) {
   if (Object.hasOwn(RICHTINGEN, s.richting)) uit.richting = s.richting;
   if (Object.hasOwn(PROFIELEN, s.profiel)) uit.profiel = s.profiel;
   uit.weer = s.weer === 'gemiddeld' ? 'gemiddeld' : 'echt';
+  // fix-21: typekeuzes; zonder geldige keuze 'eigen' (de losse waarden gelden dan)
+  uit.paneel = Object.hasOwn(PANELEN, s.paneel) ? s.paneel : (s.paneel === undefined ? STANDAARD_ZON.paneel : 'eigen');
+  uit.omvormer = Object.hasOwn(OMVORMERS, s.omvormer) ? s.omvormer : (s.omvormer === undefined ? STANDAARD_ZON.omvormer : 'eigen');
+  if (Object.hasOwn(OMVORMER_SOORTEN, s.omvSoort)) uit.omvSoort = s.omvSoort;
+  if (Object.hasOwn(SCHADUW, s.schaduw)) uit.schaduw = s.schaduw;
+  if (uit.omvDeellast > uit.omvRendement) uit.omvDeellast = uit.omvRendement;
   return uit;
 }
 
+/** fix-21: zet de datasheetwaarden van een paneel- of omvormertype uit de lijst in de instellingen. */
+export function kiesPaneel(z, sleutel) {
+  if (!Object.hasOwn(PANELEN, sleutel)) return schoneZon({ ...z, paneel: 'eigen' });
+  const { label, ...w } = PANELEN[sleutel];
+  return schoneZon({ ...z, ...w, paneel: sleutel });
+}
+export function kiesOmvormer(z, sleutel) {
+  if (!Object.hasOwn(OMVORMERS, sleutel)) return schoneZon({ ...z, omvormer: 'eigen' });
+  const { label, ...w } = OMVORMERS[sleutel];
+  return schoneZon({ ...z, ...w, omvormer: sleutel });
+}
+
 export const kwp = (z) => (z.aantal * z.wp) / 1000;
+/** fix-21: dakoppervlak in m²: Wp ÷ (rendement × 1000 W/m²). */
+export const oppervlak = (z) => (z.aantal * z.wp) / (z.rendement * 10);
+/** fix-21: kosten van de omvormer(s), ook de kosten van een vervanging. */
+export const omvormerKosten = (z) => z.omvPrijs + z.aantal * z.omvPrijsPaneel;
+/** fix-21: indicatie van de investering uit paneel, omvormer en installatie per paneel. */
+export const investeringIndicatie = (z) => z.aantal * z.wp * z.prijsWp + omvormerKosten(z) + z.aantal * z.installatie;
+
+/** fix-21: relatief paneelrendement bij instraling G (W/m²): logaritmisch, 1 bij 1000 W/m², 1 − lowlight bij 200 W/m². */
+export function lowLightFactor(g, lowlight) {
+  if (g <= 0) return 0;
+  const a = lowlight / 100 / Math.log(5);
+  return Math.min(1.02, Math.max(0.6, 1 + a * Math.log(Math.max(g, 20) / 1000)));
+}
+/** fix-21: omvormerrendement bij belasting p (deel van het AC-vermogen): η(p) = a − b/p, door Europees rendement bij p = 0,5 en deellast bij p = 0,1. */
+export function omvormerRendement(p, z) {
+  if (p <= 0) return 0;
+  const e = z.omvRendement / 100; const l = z.omvDeellast / 100;
+  const b = (e - l) / 8; const a = e + 2 * b;
+  return Math.max(0, a - b / p);
+}
 
 // ---------- varianten vergelijken ----------
-export const VARIANT_VELDEN = ['aantal', 'wp', 'richting', 'helling', 'verlies', 'investering', 'onderhoud'];
+export const VARIANT_VELDEN = ['aantal', 'richting', 'helling', 'overig', 'investering', 'onderhoud', 'installatie', 'schaduw', 'paneel', ...PANEEL_VELDEN, 'omvormer', ...OMVORMER_VELDEN]; // fix-21
 export const MAX_VARIANTEN = 8;
 export function schoneVariant(v) {
   if (!v || typeof v !== 'object') return null;
   const naam = String(v.naam ?? '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 40);
   if (!naam) return null;
-  const s = schoneZon(v);
+  // fix-21: oudere varianten (fix-18) hebben geen paneel- en omvormertype: dan de standaard, met hun eigen Wp
+  const s = schoneZon(v.paneel === undefined ? { ...v, paneel: 'eigen' } : v);
   return { naam, ...Object.fromEntries(VARIANT_VELDEN.map((k) => [k, s[k]])) };
 }
 export const schoneVarianten = (l) => (Array.isArray(l) ? l.slice(0, MAX_VARIANTEN).map(schoneVariant).filter(Boolean) : []);
@@ -136,8 +234,13 @@ function gemiddeldeDag(datum, z, azimut, loc) {
   const vlak = vlakProfiel(datum, loc.lat, loc.lon, z.helling, azimut);
   const somRef = ref.reduce((a, b) => a + b, 0);
   if (somRef <= 0) return vlak.map(() => 0);
-  const dagRef = GEMIDDELD_KWH_PER_KWP[Number(datum.slice(5, 7)) - 1] / dagenInMaand(datum) / (1 - REF_VERLIES / 100);
-  return vlak.map((v) => (dagRef * v) / somRef); // kWh per kWp, zonder systeemverlies
+  const dagRef = GEMIDDELD_KWH_PER_KWP[Number(datum.slice(5, 7)) - 1] / dagenInMaand(datum) / REF_FACTOR;
+  return vlak.map((v) => (dagRef * v) / somRef); // kWh per kWp zonder verliezen = gemiddelde W/m² ÷ 1000
+}
+/** fix-21: gemiddelde luchttemperatuur per klokuur voor een maand (warmst rond 15 uur). */
+function gemiddeldeTemp(datum) {
+  const m = Number(datum.slice(5, 7)) - 1;
+  return Array.from({ length: 24 }, (_, h) => GEM_TEMP[m] + TEMP_SLINGER[m] * Math.cos(((h - 15) * Math.PI) / 12));
 }
 
 // ---------- instraling ophalen (Open-Meteo, werkelijk weer) ----------
@@ -148,6 +251,7 @@ const cache = new Map();
  * Instraling op het paneelvlak (W/m², gemiddelde van het voorgaande uur) per datum en klokuur.
  * Alleen coördinaten (afgerond op 0,01°), de periode, hellingshoek en richting gaan naar Open-Meteo.
  * Geeft Map datum -> [24] (W/m² over het uur dat op dat klokuur begint).
+ * fix-21: ook de luchttemperatuur (°C) per uur, in Map datum -> [24] onder .temp van het resultaat.
  */
 export async function haalInstraling(loc, van, tot, helling, azimut) {
   const sleutel = [loc.lat, loc.lon, van, tot, helling, azimut].join('|');
@@ -155,7 +259,7 @@ export async function haalInstraling(loc, van, tot, helling, azimut) {
   const url = new URL(API);
   url.search = new URLSearchParams({
     latitude: String(loc.lat), longitude: String(loc.lon), start_date: van, end_date: tot,
-    hourly: 'global_tilted_irradiance', tilt: String(helling), azimuth: String(azimut), timezone: 'Europe/Amsterdam',
+    hourly: 'global_tilted_irradiance,temperature_2m', tilt: String(helling), azimuth: String(azimut), timezone: 'Europe/Amsterdam',
   }).toString();
   const belofte = (async () => {
     const antwoord = await fetch(url, { referrerPolicy: 'no-referrer', credentials: 'omit' });
@@ -166,8 +270,14 @@ export async function haalInstraling(loc, van, tot, helling, azimut) {
     }
     const json = await antwoord.json();
     const tijd = json?.hourly?.time || []; const w = json?.hourly?.global_tilted_irradiance || [];
-    const uit = new Map();
+    const lucht = json?.hourly?.temperature_2m || [];
+    const uit = new Map(); const temp = new Map();
     tijd.forEach((t, i) => {
+      // fix-21: temperatuur op tijdstip T (momentopname) hoort bij het klokuur van T; bewaar per datum en uur
+      if (typeof t === 'string' && Number.isFinite(lucht[i]) && lucht[i] > -50 && lucht[i] < 60) {
+        const d = t.slice(0, 10); if (!temp.has(d)) temp.set(d, new Array(24).fill(null));
+        temp.get(d)[Number(t.slice(11, 13))] = lucht[i];
+      }
       if (typeof t !== 'string' || !Number.isFinite(w[i]) || w[i] < 0 || w[i] > 1500) return;
       // De waarde op tijdstip T is het gemiddelde over T-1 uur tot T: dat hoort bij het klokuur dat om T-1 begint.
       let datum = t.slice(0, 10); let uur = Number(t.slice(11, 13)) - 1;
@@ -177,6 +287,7 @@ export async function haalInstraling(loc, van, tot, helling, azimut) {
       rij[uur] = (rij[uur] ?? 0) + w[i]; // de dubbele klokuur bij de overgang naar wintertijd telt op
     });
     for (const [d, rij] of uit) if (rij.filter((v) => v === null).length > 2) uit.delete(d); else uit.set(d, rij.map((v) => v ?? 0));
+    uit.temp = temp; // fix-21
     return uit;
   })();
   cache.set(sleutel, belofte);
@@ -234,7 +345,12 @@ export function simuleerZon(dagen, z, { instraling = null, loc, t, kostInst }) {
   const richting = RICHTINGEN[z.richting];
   const deel = 1 / richting.azimuts.length;
   const p = kwp(z);
-  const factor = p * (1 - z.verlies / 100);
+  // fix-21: verliezen per stap; schaduw/mismatch hangt af van string of paneelniveau
+  const soort = OMVORMER_SOORTEN[z.omvSoort] || OMVORMER_SOORTEN.string;
+  const schaduw = SCHADUW[z.schaduw] || SCHADUW.geen;
+  const vastVerlies = (1 - (soort.paneelniveau ? schaduw.paneel : schaduw.string) / 100) * (1 - z.overig / 100);
+  const acMax = (p * deel * z.omvVermogen) / 100; // kW AC per richting (bij oost-west: een MPPT-ingang of micro's per kant)
+  const stap = { ideaal: 0, lowlight: 0, temp: 0, dc: 0, ac: 0, afgekapt: 0 };
   const maanden = new Map();
   const seizoen = new Map(SEIZOENEN.map((s) => [s.sleutel, { dagen: 0, verbruik: new Array(24).fill(0), opwek: new Array(24).fill(0), eigen: new Array(24).fill(0) }]));
   let gemiddeldGebruikt = 0; let zonderContract = 0; let bestaandeTerug = 0;
@@ -242,11 +358,25 @@ export function simuleerZon(dagen, z, { instraling = null, loc, t, kostInst }) {
     const verbruik = verbruikPerUur(r, z.profiel);
     const opwek = new Array(24).fill(0);
     for (const az of richting.azimuts) {
-      const echt = instraling?.get(az)?.get(r.datum);
-      let uren;
-      if (echt) uren = echt.map((w) => (w / 1000) * factor * deel);
-      else { uren = gemiddeldeDag(r.datum, z, az, loc).map((v) => v * factor * deel); if (instraling) gemiddeldGebruikt += deel; }
-      uren.forEach((v, h) => { opwek[h] += v; });
+      const bron = instraling?.get(az);
+      const echt = bron?.get(r.datum);
+      let g; // W/m² op het paneelvlak per klokuur
+      if (echt) g = echt;
+      else { g = gemiddeldeDag(r.datum, z, az, loc).map((v) => v * 1000); if (instraling) gemiddeldGebruikt += deel; }
+      const gemT = gemiddeldeTemp(r.datum);
+      const lucht = echt ? bron.temp?.get(r.datum) : null;
+      for (let h = 0; h < 24; h++) {
+        if (!(g[h] > 0)) continue;
+        const ideaal = (g[h] / 1000) * p * deel; // kWh bij 25 °C en zonder verliezen
+        const na1 = ideaal * lowLightFactor(g[h], z.lowlight);
+        const tLucht = Number.isFinite(lucht?.[h]) ? lucht[h] : gemT[h];
+        const na2 = na1 * Math.max(0, 1 + (z.tempco / 100) * (tLucht + CEL_K * g[h] - 25));
+        const dc = na2 * vastVerlies;
+        let ac = acMax > 0 ? dc * omvormerRendement(dc / acMax, z) : 0;
+        if (ac > acMax) { stap.afgekapt += ac - acMax; ac = acMax; }
+        stap.ideaal += ideaal; stap.lowlight += na1; stap.temp += na2; stap.dc += dc; stap.ac += ac;
+        opwek[h] += ac;
+      }
     }
     const prijs = z.stroomPrijs !== null ? { prijs: z.stroomPrijs, metContract: true } : stroomPrijsPerKwh(t, kostInst, r.datum);
     if (!prijs.metContract) zonderContract++;
@@ -300,8 +430,14 @@ export function simuleerZon(dagen, z, { instraling = null, loc, t, kostInst }) {
   });
   const netto = z.investering;
   const lijn = terugverdienPunten(netto, besparing, z);
+  // fix-21: verliezen als % van de opwek zonder verliezen (bij 25 °C)
+  const pct = (a, b) => (a > 0 ? (100 * (a - b)) / a : 0);
+  const verliezen = {
+    lowlight: pct(stap.ideaal, stap.lowlight), temp: pct(stap.lowlight, stap.temp), schaduwOverig: pct(stap.temp, stap.dc),
+    omvormer: pct(stap.dc, stap.ac + stap.afgekapt), afgekapt: stap.dc > 0 ? (100 * stap.afgekapt) / stap.dc : 0, totaal: pct(stap.ideaal, stap.ac),
+  };
   return {
-    rijen, jaar, seizoenen, kwp: p, besparing, metSaldering, gemPrijs, netto,
+    rijen, jaar, seizoenen, kwp: p, verliezen, besparing, metSaldering, gemPrijs, netto,
     dagen: dagen.length, maandenTeller,
     eigenPct: jaar.opwek > 0 ? (100 * jaar.eigen) / jaar.opwek : 0,
     zelfPct: jaar.verbruik > 0 ? (100 * jaar.eigen) / jaar.verbruik : 0,
@@ -311,12 +447,16 @@ export function simuleerZon(dagen, z, { instraling = null, loc, t, kostInst }) {
   };
 }
 
-/** Cumulatief saldo per jaar, met degradatie van de panelen. Terugverdientijd geïnterpoleerd binnen het jaar. */
+/**
+ * Cumulatief saldo per jaar, met degradatie van de panelen. Terugverdientijd geïnterpoleerd binnen het jaar.
+ * fix-21: in elk jaar waarin de omvormer aan vervanging toe is (en de panelen nog langer meegaan) gaan de omvormerkosten eraf.
+ */
 export function terugverdienPunten(netto, besparing, z, horizon = z.levensduur) {
   const punten = [{ jaar: 0, saldo: -netto }];
   let saldo = -netto; let tijd = netto <= 0 ? 0 : null;
   for (let j = 1; j <= horizon; j++) {
-    const opbrengst = besparing * (1 - z.degradatie / 100) ** (j - 1) - z.onderhoud;
+    const vervang = z.omvLevensduur && j % z.omvLevensduur === 0 && j < z.levensduur ? omvormerKosten(z) : 0;
+    const opbrengst = besparing * (1 - z.degradatie / 100) ** (j - 1) - z.onderhoud - vervang;
     const vorig = saldo; saldo += opbrengst;
     if (tijd === null && saldo >= 0 && opbrengst > 0) tijd = j - 1 + (-vorig / opbrengst);
     punten.push({ jaar: j, saldo });

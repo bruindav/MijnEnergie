@@ -1,4 +1,5 @@
 // fix-20: P1-meter: standen uit Firestore omrekenen naar dagen (aanvullen) en verbruik per uur van één dag tonen.
+// fix-21: zonnepanelen: paneeltype en omvormertype kiezen of eigen datasheetwaarden; types vergelijken; verliezen per oorzaak.
 // fix-18: Simulatie: keuze hybride warmtepomp of zonnepanelen; zonnepanelen-simulatie per uur (zon.js).
 // fix-17: tabblad Simulatie (hybride warmtepomp: kosten en terugverdientijd; warm water/koken en stroomprijs instelbaar).
 // fix-15: contracten per periode en netbeheer per netbeheerder in het tabblad Kosten.
@@ -32,7 +33,9 @@ import { schoneSimulatie, referentiePeriodes, simuleer, terugverdienLijn, schoon
 import {
   RICHTINGEN, PROFIELEN, schoneZon, kwp, schoneVariant, schoneVarianten, VARIANT_VELDEN, MAX_VARIANTEN,
   haalInstraling, zonPeriodes, stroomInPeriode, simuleerZon, SEIZOENEN,
-} from './zon.js'; // fix-18
+  PANELEN, OMVORMERS, OMVORMER_SOORTEN, SCHADUW, PANEEL_VELDEN, OMVORMER_VELDEN, kiesPaneel, kiesOmvormer,
+  oppervlak, omvormerKosten, investeringIndicatie,
+} from './zon.js'; // fix-18, fix-21
 import { LokaleOpslag, exporteerBackup, leesBackup, HOOFDADRES, schoneNaam, nieuwAdresId } from './opslag.js';
 import { firebaseConfig } from './firebase-config.js';
 
@@ -1565,13 +1568,28 @@ async function tekenZon() {
   const z = zonStaat.inst;
   if (!$('kies-zonrichting').options.length) vulSelect($('kies-zonrichting'), Object.entries(RICHTINGEN).map(([k, r]) => [k, r.label]), z.richting);
   if (!$('kies-zonprofiel').options.length) vulSelect($('kies-zonprofiel'), Object.entries(PROFIELEN).map(([k, r]) => [k, r.label]), z.profiel);
+  // fix-21: keuzelijsten paneel, omvormer, soort en schaduw (altijd bijwerken: een eigen waarde zet de keuze op "eigen")
+  vulSelect($('kies-zonpaneel'), [...Object.entries(PANELEN).map(([k, r]) => [k, r.label]), ['eigen', 'Eigen waarden (datasheet)']], z.paneel);
+  vulSelect($('kies-zonomvormer'), [...Object.entries(OMVORMERS).map(([k, r]) => [k, r.label]), ['eigen', 'Eigen waarden (datasheet)']], z.omvormer);
+  if (!$('kies-zonomvsoort').options.length) vulSelect($('kies-zonomvsoort'), Object.entries(OMVORMER_SOORTEN).map(([k, r]) => [k, r.label]), z.omvSoort);
+  if (!$('kies-zonschaduw').options.length) vulSelect($('kies-zonschaduw'), Object.entries(SCHADUW).map(([k, r]) => [k, r.label]), z.schaduw);
   for (const i of $('zon-form').querySelectorAll('[data-zon]')) if (document.activeElement !== i) i.value = z[i.dataset.zon] ?? '';
   const periodes = zonPeriodes(stroom);
   if (!periodes.some((p) => p.sleutel === zonStaat.periode)) zonStaat.periode = 'laatste12';
   vulSelect($('kies-zonperiode'), periodes.map((p) => [p.sleutel, p.label]), zonStaat.periode);
   const periode = periodes.find((p) => p.sleutel === zonStaat.periode);
   const dagen = stroomInPeriode(stroom, periode);
-  $('zon-kwp').textContent = `${fmt.m3Heel(z.aantal)} × ${fmt.m3Heel(z.wp)} Wp = ${String(Math.round(kwp(z) * 100) / 100).replace('.', ',')} kWp, ongeveer ${fmt.m3Heel(z.aantal * 1.95)} m² dak.`;
+  $('zon-kwp').textContent = `${fmt.m3Heel(z.aantal)} × ${fmt.m3Heel(z.wp)} Wp = ${String(Math.round(kwp(z) * 100) / 100).replace('.', ',')} kWp, ongeveer ${fmt.m3Heel(oppervlak(z))} m² paneel.`;
+  // fix-21: uitleg omvormer en indicatie van de investering
+  const paneelNiveau = OMVORMER_SOORTEN[z.omvSoort].paneelniveau;
+  $('zon-omv-uitleg').textContent = (paneelNiveau
+    ? 'Per paneel geregeld: schaduw op één paneel kost alleen dat paneel opbrengst. Handig bij schaduw, een dakkapel of panelen in verschillende richtingen.'
+    : 'Eén omvormer voor de hele string: zakt één paneel in door schaduw, dan zakt de hele string mee. Bij een vrij dak zonder schaduw net zo goed en goedkoper.')
+    + ` Kosten omvormer: ${fmt.euro(omvormerKosten(z))}, na ${z.omvLevensduur} jaar opnieuw.`;
+  const indicatie = Math.round(investeringIndicatie(z) / 10) * 10;
+  $('zon-indicatie').textContent = `Indicatie: ${fmt.euro(indicatie)} (panelen ${fmt.euro(z.aantal * z.wp * z.prijsWp)}, omvormer ${fmt.euro(omvormerKosten(z))}, installatie ${fmt.euro(z.aantal * z.installatie)}).`;
+  $('knop-zonindicatie').hidden = Math.abs(indicatie - z.investering) < 1;
+  $('knop-zonindicatie').dataset.waarde = String(indicatie);
 
   let bron = null;
   if (z.weer === 'echt') {
@@ -1626,6 +1644,7 @@ async function tekenZon() {
   zonStaven($('grafiek-zonmaand'), res.rijen, 'maand');
   terugverdienGrafiek($('grafiek-zonterug'), res.punten, res.terugverdientijd);
   tekenVarianten(res, (cfg) => simuleerZon(dagen, cfg, ctx(cfg)));
+  tekenZonTypen(res, (cfg) => simuleerZon(dagen, cfg, ctx(cfg))); // fix-21
 
   const tbody = $('tabel-zon').querySelector('tbody'); tbody.replaceChildren();
   for (const r of [...res.rijen].reverse()) {
@@ -1637,14 +1656,73 @@ async function tekenZon() {
   }
 
   const noten = [];
-  noten.push(`Opwek: ${z.weer === 'echt' && bron ? `werkelijke zoninstraling op het paneelvlak per uur (Open-Meteo, ${weerLocatie().naam})` : 'een gemiddeld jaar voor Midden-Nederland (ongeveer 960 kWh per kWp bij zuid, 35°), verdeeld over de uren met de zonnestand'}, min ${z.verlies}% systeemverlies.`);
+  noten.push(`Opwek: ${z.weer === 'echt' && bron ? `werkelijke zoninstraling en temperatuur op het paneelvlak per uur (Open-Meteo, ${weerLocatie().naam})` : 'een gemiddeld jaar voor Midden-Nederland (ongeveer 960 kWh per kWp bij zuid, 35°), verdeeld over de uren met de zonnestand'}, met per uur de verliezen van paneel en omvormer (zie Paneel en omvormer).`);
+  if (z.weer !== 'echt' || !bron) noten.push('Met een gemiddeld jaar zijn de verschillen bij weinig licht en warmte kleiner dan in werkelijkheid, omdat heldere en bewolkte dagen zijn uitgemiddeld.');
   if (res.gemiddeldeDagen > 0) noten.push(`Voor ${res.gemiddeldeDagen} dagen zonder weerdata (meestal de laatste dagen) is een gemiddelde dag gebruikt.`);
   noten.push('Je verbruik per uur is geschat uit je dagverbruik; met een P1-meter of kwartierdata kan dit later precies.');
   if (res.maandenTeller < 12) noten.push(`Er is stroomdata voor ${res.maandenTeller} van de 12 maanden; de jaarbedragen zijn daarnaar omgerekend.`);
   if (res.bestaandeTerug > 1) noten.push('Je stroomdata bevat al teruglevering. Het verbruik in je meter is dan al verminderd met eigen opwek, dus deze simulatie onderschat je echte verbruik.');
   if (res.zonderContract) noten.push('Op dagen zonder contract is het vaste vergelijkingstarief uit Kosten gebruikt.');
-  noten.push('Niet meegenomen: een thuisbatterij, schaduw, prijsstijgingen en een eventuele nieuwe omvormer (reken die mee bij onderhoud).');
+  noten.push('Niet meegenomen: een thuisbatterij en prijsstijgingen.');
   $('zon-noot').textContent = noten.join(' ');
+}
+
+// ---------- fix-21: paneel- en omvormertypes ----------
+const kortLabel = (l) => l.replace(/ \(.*\)$/, '');
+function typeNaam(z) {
+  const p = z.paneel === 'eigen' ? 'eigen paneel' : kortLabel(PANELEN[z.paneel].label);
+  const o = z.omvormer === 'eigen' ? OMVORMER_SOORTEN[z.omvSoort].label.toLowerCase() : kortLabel(OMVORMERS[z.omvormer].label).toLowerCase();
+  return `${p}, ${o}`;
+}
+const pct1 = (v) => `${String(Math.round(v * 10) / 10).replace('.', ',')}%`;
+
+function tekenZonTypen(huidig, reken) {
+  const z = zonStaat.inst; const v = huidig.verliezen;
+  const schaduw = SCHADUW[z.schaduw];
+  const verlies = [
+    ['Weinig licht', v.lowlight, `bij lage instraling werkt het paneel minder goed (${pct1(z.lowlight)} lager rendement bij 200 W/m²)`],
+    ['Warmte', v.temp, `per graad boven 25 °C in de cel ${pct1(Math.abs(z.tempco))} minder; in de winter juist iets meer`],
+    ['Schaduw en overig', v.schaduwOverig, `${schaduw.label.toLowerCase()} met ${OMVORMER_SOORTEN[z.omvSoort].paneelniveau ? 'regeling per paneel' : 'één string'}, plus ${pct1(z.overig)} kabels, vuil en sneeuw`],
+    ['Omvormer', v.omvormer, `omzetting naar wisselstroom (${pct1(z.omvRendement)} Europees, ${pct1(z.omvDeellast)} bij 10% vermogen)`],
+  ];
+  if (v.afgekapt >= 0.05) verlies.push(['Afgekapt', v.afgekapt, `de omvormer levert maximaal ${z.omvVermogen}% van de Wp`]);
+  verlies.push(['Totaal', v.totaal, `van de opwek die er bij 25 °C zonder verliezen was geweest (${fmt.m3Heel(huidig.specifiek)} kWh per kWp over)`]);
+  const tb = $('tabel-zonverlies').querySelector('tbody'); tb.replaceChildren();
+  for (const [naam, waarde, uitleg] of verlies) {
+    const tr = el('tr', null, naam === 'Totaal' ? 'huidig' : ''); cel(tr, naam); cel(tr, pct1(waarde)); cel(tr, uitleg, 'klein'); tb.append(tr);
+  }
+  // Elke rij: dezelfde instellingen met een ander type; investering = de indicatie, zodat de rijen eerlijk vergelijken.
+  const rijTypen = (tabel, lijst, kies, huidigeSleutel, kolommen, soort) => {
+    const body = $(tabel).querySelector('tbody'); body.replaceChildren();
+    const bekijk = [...Object.keys(lijst)];
+    if (huidigeSleutel === 'eigen') bekijk.unshift('eigen');
+    for (const k of bekijk) {
+      const cfg0 = k === 'eigen' ? z : kies(z, k);
+      const cfg = { ...cfg0, investering: Math.round(investeringIndicatie(cfg0) / 10) * 10 };
+      const res = reken(cfg);
+      const tr = el('tr', null, k === huidigeSleutel ? 'huidig' : '');
+      cel(tr, k === 'eigen' ? 'Eigen waarden' : lijst[k].label);
+      for (const t of kolommen(cfg)) cel(tr, t, 'klein');
+      cel(tr, fmt.m3Heel(res.jaar.opwek)); cel(tr, fmt.m3Heel(res.specifiek), 'klein');
+      cel(tr, fmt.euro(res.besparing), res.besparing >= 0 ? 'goed' : 'slecht');
+      cel(tr, fmt.euro(cfg.investering));
+      cel(tr, res.terugverdientijd === null ? 'niet' : `${fmt.jaren(res.terugverdientijd)} jaar`, 'totaal');
+      const td = el('td');
+      if (k !== huidigeSleutel) {
+        const b = el('button', 'Kies', 'knop'); b.type = 'button'; b.dataset.type = soort; b.dataset.sleutel = k;
+        b.title = 'Dit type bovenaan invullen'; td.append(b);
+      }
+      tr.append(td); body.append(tr);
+    }
+  };
+  rijTypen('tabel-zonpanelen', PANELEN, kiesPaneel, z.paneel,
+    (c) => [`${c.wp} Wp, ${pct1(c.rendement)}`, `−${pct1(c.lowlight)} / ${String(c.tempco).replace('.', ',').replace('-', '−')}`], 'paneel');
+  rijTypen('tabel-zonomvormers', OMVORMERS, kiesOmvormer, z.omvormer,
+    (c) => [`${pct1(c.omvRendement)} / ${pct1(c.omvDeellast)}`, `${c.omvLevensduur} jaar`], 'omvormer');
+  $('zon-typen-noot').textContent = `Elke rij heeft ${z.aantal} panelen; een paneel met meer Wp levert dus meer op. Per kWp laat zien hoe goed een type met het Nederlandse weer omgaat. Weinig licht / warmte: minder rendement bij 200 W/m² en de temperatuurcoëfficiënt in % per °C. `
+    + '* Investering = indicatie uit prijs per Wp, omvormer en installatie per paneel, zodat de rijen eerlijk vergelijken; '
+    + 'de vervanging van de omvormer telt mee in de terugverdientijd. Specificaties en prijzen zijn indicaties (december 2026, datasheets van de fabrikanten en Nederlandse prijsvergelijkers). '
+    + 'Low-light-waarden staan zelden op een datasheet; waar ze ontbreken zijn ze geschat naar techniek. Vraag je installateur om het datasheet en vul de echte waarden in bij Eigen waarden.';
 }
 
 function tekenVarianten(huidig, reken) {
@@ -1652,7 +1730,7 @@ function tekenVarianten(huidig, reken) {
   const rij = (naam, cfg, res, index) => {
     const tr = el('tr', null, index === null ? 'huidig' : '');
     cel(tr, naam);
-    cel(tr, `${cfg.aantal}×${cfg.wp} Wp ${RICHTINGEN[cfg.richting].label.toLowerCase().replace(/ \(.*\)/, '')} ${cfg.helling}°`, 'klein');
+    cel(tr, `${cfg.aantal}×${cfg.wp} Wp ${RICHTINGEN[cfg.richting].label.toLowerCase().replace(/ \(.*\)/, '')} ${cfg.helling}°, ${typeNaam(cfg)}`, 'klein');
     cel(tr, fmt.m3Heel(res.jaar.opwek));
     cel(tr, pctTekst(res.eigenPct));
     cel(tr, fmt.euro(res.besparing), res.besparing >= 0 ? 'goed' : 'slecht');
@@ -1686,7 +1764,12 @@ function koppelZon() {
   $('zon-form').addEventListener('change', (e) => {
     if (e.target.id === 'kies-zonperiode') { zonStaat.periode = e.target.value; bewaarZonInstellingen(); tekenZon(); return; }
     const i = e.target.closest('[data-zon]'); if (!i) return;
-    if (i.tagName === 'SELECT') { zonStaat.inst = schoneZon({ ...zonStaat.inst, [i.dataset.zon]: i.value }); bewaarZonInstellingen(); tekenZon(); return; }
+    const veld = i.dataset.zon;
+    // fix-21: een type kiezen vult de datasheetwaarden; een eigen waarde zet de keuze op "Eigen waarden"
+    if (veld === 'paneel') { zonStaat.inst = kiesPaneel(zonStaat.inst, i.value); bewaarZonInstellingen(); tekenZon(); return; }
+    if (veld === 'omvormer') { zonStaat.inst = kiesOmvormer(zonStaat.inst, i.value); bewaarZonInstellingen(); tekenZon(); return; }
+    const eigen = PANEEL_VELDEN.includes(veld) ? { paneel: 'eigen' } : (OMVORMER_VELDEN.includes(veld) ? { omvormer: 'eigen' } : {});
+    if (i.tagName === 'SELECT') { zonStaat.inst = schoneZon({ ...zonStaat.inst, ...eigen, [veld]: i.value }); bewaarZonInstellingen(); tekenZon(); return; }
     const v = leesGetal(i.value);
     const min = Number(i.min); const max = Number(i.max);
     if (!(v === null && i.dataset.leeg === 'ja') && (v === null || !(Number.isFinite(v) && v >= min && v <= max))) {
@@ -1694,7 +1777,19 @@ function koppelZon() {
       i.value = zonStaat.inst[i.dataset.zon] ?? ''; return;
     }
     melding('melding-zon', '');
-    zonStaat.inst = schoneZon({ ...zonStaat.inst, [i.dataset.zon]: v });
+    zonStaat.inst = schoneZon({ ...zonStaat.inst, ...eigen, [veld]: v });
+    bewaarZonInstellingen(); tekenZon();
+  });
+  // fix-21: indicatie overnemen en een type kiezen uit de vergelijking
+  $('knop-zonindicatie').addEventListener('click', (e) => {
+    const w = Number(e.currentTarget.dataset.waarde); if (!Number.isFinite(w)) return;
+    zonStaat.inst = schoneZon({ ...zonStaat.inst, investering: w }); bewaarZonInstellingen(); tekenZon();
+  });
+  $('zon-typen').addEventListener('click', (e) => {
+    const b = e.target.closest('button[data-type]'); if (!b) return;
+    zonStaat.inst = b.dataset.type === 'paneel' ? kiesPaneel(zonStaat.inst, b.dataset.sleutel) : kiesOmvormer(zonStaat.inst, b.dataset.sleutel);
+    const lijst = b.dataset.type === 'paneel' ? PANELEN : OMVORMERS;
+    if (Object.hasOwn(lijst, b.dataset.sleutel)) melding('melding-zon', `Gekozen: ${lijst[b.dataset.sleutel].label}. De investering blijft staan; neem zo nodig de indicatie over.`, 'ok');
     bewaarZonInstellingen(); tekenZon();
   });
   $('variant-form').addEventListener('submit', (e) => {
