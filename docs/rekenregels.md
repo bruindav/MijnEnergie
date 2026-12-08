@@ -1,4 +1,4 @@
-<!-- fix-1, bijgewerkt in fix-5, fix-6, fix-9, fix-12, fix-13, fix-14, fix-15, fix-17 en fix-18 -->
+<!-- fix-1, bijgewerkt in fix-5, fix-6, fix-9, fix-12, fix-13, fix-14, fix-15, fix-17, fix-18 en fix-21 -->
 # Rekenregels
 
 Overgenomen uit het eerdere gasdashboard. De app en de scripts volgen deze regels.
@@ -57,18 +57,31 @@ Tabblad Simulatie. Rekent met de gekozen periode (laatste 12 maanden met gasdata
 - **Terugverdientijd:** (investering − subsidie) ÷ (besparing per jaar − extra onderhoud per jaar). Geen terugverdientijd als dat ≤ 0 is.
 - Niet meegenomen: prijsstijgingen, het einde van de salderingsregeling (2027), verandering van de ISDE-subsidie. De instellingen staan alleen in de browser (localStorage), zonder verbruiksdata.
 
-## Simulatie: zonnepanelen (fix-18)
+## Simulatie: zonnepanelen (fix-18, uitgebreid in fix-21)
 Tabblad Simulatie, keuze Zonnepanelen. Rekent per dag met stroomdata in de gekozen periode (laatste 12 maanden of een kalenderjaar) en per klokuur.
 - **Vermogen:** aantal panelen × Wp per paneel. Oost-west = de helft van de panelen naar oost (−90°), de helft naar west (+90°).
-- **Opwek per uur (werkelijk weer):** instraling op het paneelvlak (`global_tilted_irradiance`, W/m², gemiddelde over het voorgaande uur) van Open-Meteo voor de weerlocatie van het adres, met de ingestelde helling en richting. kWh = W/m² ÷ 1000 × kWp × (1 − systeemverlies). Alleen coördinaten (0,01°), periode, helling en richting gaan naar Open-Meteo.
+- **Opwek per uur (werkelijk weer):** instraling op het paneelvlak (`global_tilted_irradiance`, W/m², gemiddelde over het voorgaande uur) van Open-Meteo voor de weerlocatie van het adres, met de ingestelde helling en richting. kWh = W/m² ÷ 1000 × kWp, daarna de verliezen van paneel en omvormer (zie fix-21 hieronder). Alleen coördinaten (0,01°), periode, helling en richting gaan naar Open-Meteo.
 - **Opwek per uur (gemiddeld jaar, en voor dagen zonder weerdata):** maandopbrengst voor Midden-Nederland bij zuid 35° (ongeveer 960 kWh per kWp per jaar, inclusief 14% verlies; afgerond naar PVGIS/KNMI De Bilt), verdeeld over de uren met de zonnestand (heldere-hemelinstraling, 45% direct en 55% diffuus licht). Een andere richting of helling verandert de opbrengst naar rato van de berekende instraling op dat vlak.
 - **Verbruik per uur:** de meter geeft verbruik per dag. Normaal (werkdagen 7-23 uur) en dal (nacht en weekend) worden elk over hun eigen uren verdeeld met een uurprofiel: gemiddeld gezin (benadert NEDU E1), veel overdag thuis, of vooral 's avonds. Ontbreekt een register, dan wordt het totaal over alle uren verdeeld.
 - **Per uur:** direct zelf gebruikt = min(verbruik, opwek); teruggeleverd = opwek − direct gebruikt; van het net = verbruik − direct gebruikt.
 - **Waarde:** direct gebruikte kWh × stroomprijs van die dag (eigen prijs, of zoals bij de warmtepomp: leveringstarief uit het contract + energiebelasting + btw). Vanaf 2027 (geen saldering): teruggeleverde kWh × (terugleververgoeding − terugleverkosten). Ter vergelijking met saldering (t/m 2026): teruglevering tot de hoeveelheid die je nog van het net haalt tegen de stroomprijs, de rest tegen de vergoeding, min terugleverkosten.
 - **Per jaar:** per kalendermaand opgeschaald naar een volle maand; ontbreken maanden, dan omgerekend naar 12 maanden. Een gat in de data telt dus niet als een maand zonder verbruik.
 - **Terugverdienen:** saldo jaar n = −investering + Σ (besparing × (1 − degradatie)^(jaar−1) − onderhoud). De terugverdientijd is het moment waarop het saldo 0 wordt, over de ingestelde levensduur.
-- **Varianten:** aantal, Wp, richting, helling, verlies, investering en onderhoud per variant (maximaal 8, in localStorage). Periode, verbruikspatroon, prijzen en terugleveren gelden voor alle varianten.
-- Niet meegenomen: thuisbatterij, schaduw, prijsstijgingen, temperatuureffect apart (zit in het systeemverlies). Bevat de stroomdata al teruglevering, dan is het gemeten verbruik al lager door eigen opwek; de app meldt dat.
+- **Varianten:** aantal, richting, helling, paneel- en omvormertype met hun waarden, schaduw, overig verlies, investering en onderhoud per variant (maximaal 8, in localStorage). Periode, verbruikspatroon, prijzen en terugleveren gelden voor alle varianten.
+- Niet meegenomen: thuisbatterij en prijsstijgingen. Bevat de stroomdata al teruglevering, dan is het gemeten verbruik al lager door eigen opwek; de app meldt dat.
+
+### Paneel- en omvormertype (fix-21)
+Per uur en per richting, met G = instraling op het paneelvlak (W/m²) en T = luchttemperatuur:
+- **Zonder verliezen:** kWh = G ÷ 1000 × kWp (bij oost-west per kant de helft).
+- **Weinig licht:** × (1 + a × ln(G/1000)), met a = low-lightverlies ÷ ln 5, zodat de factor 1 is bij 1000 W/m² en 1 − low-lightverlies bij 200 W/m² (begrensd tussen 0,6 en 1,02).
+- **Warmte:** × (1 + temperatuurcoëfficiënt × (T + 0,032 × G − 25)). Celtemperatuur = lucht + 0,032 °C per W/m² (paneel op een schuin dak). T komt bij werkelijk weer uit Open-Meteo (`temperature_2m`), anders uit het maandgemiddelde van De Bilt met een dag/nacht-slinger.
+- **Schaduw en overig:** × (1 − schaduwverlies) × (1 − overig verlies). Schaduwverlies (incl. mismatch) hangt af van de soort omvormer: string 1 / 8 / 20% (geen / een beetje / veel), optimizers en micro's 0,5 / 3,5 / 9%.
+- **Omvormer:** rendement η(p) = a − b/p bij belasting p (DC ÷ AC-vermogen), door het Europees rendement bij p = 0,5 en het rendement bij 10% vermogen: b = (Europees − 10%) ÷ 8, a = Europees + 2b. Boven het AC-vermogen (% van de Wp) wordt afgekapt.
+- **Gemiddeld jaar:** de maandopbrengst van 960 kWh/kWp wordt teruggerekend met factor 0,882, zo gekalibreerd dat het standaardpaneel (TOPCon, string, geen schaduw, 5% overig) weer ongeveer 960 kWh/kWp geeft. Met gemiddelde uren zijn de effecten van weinig licht en warmte kleiner dan in werkelijkheid.
+- **Dakoppervlak:** Wp ÷ (rendement × 1000 W/m²).
+- **Investering (indicatie):** aantal × Wp × prijs per Wp + omvormer (vast + per paneel) + aantal × installatie per paneel. De vergelijkingstabellen gebruiken deze indicatie voor elke rij; bovenaan geldt de ingevulde investering (knop "Indicatie overnemen").
+- **Vervanging omvormer:** in elk jaar dat een veelvoud is van "vervangen na" en kleiner dan de levensduur gaan de omvormerkosten van het saldo af.
+- **Lijst met types:** indicaties december 2026 uit datasheets en Nederlandse prijsvergelijkers. Low-lightwaarden staan zelden op datasheets; waar ze ontbreken zijn ze geschat naar techniek (PERC 4,5%, TOPCon 3,5%, back contact 2,5-3%, HJT 2%).
 
 ## Bekende beperkingen
 - Het prijsplafond van 2023 (€1,45/m³ tot 1.200 m³) zit niet in de vergelijking, dus het voordeel over 2023 is waarschijnlijk iets overschat.

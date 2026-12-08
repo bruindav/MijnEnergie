@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- fix-21: zonnepanelen-simulatie met keuze voor paneeltype en omvormertype, eigen datasheetwaarden en een vergelijking van de types. -->
 <!-- fix-20: blok P1-meter onder Gegevens (status, bijwerken, verbruik per uur van een dag). -->
 <!-- fix-1: eerste versie van de MijnEnergie-webapp (tabblad Verbruik + Gegevens). -->
 <!-- fix-15: contracten per periode, netbeheer per netbeheerder en jaar. -->
@@ -471,19 +472,49 @@
           <p class="muted">Zouden zonnepanelen renderen bij jouw stroomverbruik? De app legt per uur de opwek naast je verbruik. Wat je op dat uur zelf gebruikt, hoef je niet in te kopen; de rest lever je terug. 's Avonds en 's nachts is er geen zon en in de winter veel minder.</p>
           <form class="kosten-velden" id="zon-form">
             <fieldset><legend>Panelen</legend>
-              <div class="rij">
-                <label>Aantal panelen<input type="number" data-zon="aantal" min="1" max="200" step="1"></label>
-                <label>Wattpiek per paneel (Wp)<input type="number" data-zon="wp" min="50" max="1000" step="5"></label>
-              </div>
+              <label>Aantal panelen<input type="number" data-zon="aantal" min="1" max="200" step="1"></label>
               <label>Richting<select data-zon="richting" id="kies-zonrichting"></select></label>
               <label>Hellingshoek (graden, 0 = plat)<input type="number" data-zon="helling" min="0" max="90" step="1"></label>
+              <label>Schaduw op het dak<select data-zon="schaduw" id="kies-zonschaduw"></select></label>
               <p class="muted klein" id="zon-kwp"></p>
             </fieldset>
+            <fieldset class="breed"><legend>Paneeltype</legend>
+              <label>Paneel<select data-zon="paneel" id="kies-zonpaneel"></select></label>
+              <div class="rij">
+                <label>Wattpiek (Wp)<input type="number" data-zon="wp" min="50" max="1000" step="5"></label>
+                <label>Rendement (%)<input type="number" data-zon="rendement" min="10" max="30" step="0.1"></label>
+              </div>
+              <div class="rij">
+                <label>Minder rendement bij 200 W/m² (%)<input type="number" data-zon="lowlight" min="0" max="15" step="0.1"></label>
+                <label>Temperatuur&shy;coëfficiënt (%/°C)<input type="number" data-zon="tempco" min="-0.6" max="0" step="0.01"></label>
+              </div>
+              <div class="rij">
+                <label>Degradatie (% per jaar)<input type="number" data-zon="degradatie" min="0" max="3" step="0.05"></label>
+                <label>Prijs paneel (€ per Wp)<input type="number" data-zon="prijsWp" min="0" max="5" step="0.01"></label>
+              </div>
+              <p class="muted klein">Kies een paneel uit de lijst of vul de waarden van het datasheet van je installateur in. Bij weinig licht (bewolkt, ochtend, winter) telt het rendement bij 200 W/m²: hoe lager het verlies daar, hoe beter.</p>
+            </fieldset>
+            <fieldset class="breed"><legend>Omvormer</legend>
+              <label>Omvormer<select data-zon="omvormer" id="kies-zonomvormer"></select></label>
+              <label>Soort<select data-zon="omvSoort" id="kies-zonomvsoort"></select></label>
+              <div class="rij">
+                <label>Europees rendement (%)<input type="number" data-zon="omvRendement" min="80" max="99.9" step="0.1"></label>
+                <label>Rendement bij 10% vermogen (%)<input type="number" data-zon="omvDeellast" min="60" max="99.9" step="0.1"></label>
+              </div>
+              <div class="rij">
+                <label>Vermogen (% van de Wp)<input type="number" data-zon="omvVermogen" min="30" max="200" step="1"></label>
+                <label>Vervangen na (jaar)<input type="number" data-zon="omvLevensduur" min="3" max="40" step="1"></label>
+              </div>
+              <div class="rij">
+                <label>Prijs, vast (€)<input type="number" data-zon="omvPrijs" min="0" max="20000" step="10"></label>
+                <label>Prijs per paneel (€)<input type="number" data-zon="omvPrijsPaneel" min="0" max="1000" step="5"></label>
+              </div>
+              <p class="muted klein" id="zon-omv-uitleg"></p>
+            </fieldset>
             <fieldset><legend>Opbrengst</legend>
-              <label>Systeemverlies (%)<input type="number" data-zon="verlies" min="0" max="50" step="1"></label>
-              <label>Degradatie (% per jaar)<input type="number" data-zon="degradatie" min="0" max="3" step="0.1"></label>
+              <label>Overig verlies (%)<input type="number" data-zon="overig" min="0" max="50" step="0.5"></label>
               <label>Weer<select data-zon="weer"><option value="echt">Werkelijk weer</option><option value="gemiddeld">Gemiddeld jaar</option></select></label>
-              <p class="muted klein">Systeemverlies: omvormer, kabels, vuil en warmte (gangbaar 10 tot 15%).</p>
+              <p class="muted klein">Overig verlies: kabels, vuil, sneeuw en panelen die iets onder hun opgegeven Wp leveren (gangbaar 3 tot 7%). Warmte, weinig licht, schaduw en de omvormer rekent de app zelf uit.</p>
             </fieldset>
             <fieldset><legend>Jouw verbruik per uur</legend>
               <label>Patroon over de dag<select data-zon="profiel" id="kies-zonprofiel"></select></label>
@@ -491,8 +522,11 @@
               <p class="muted klein">Je meter geeft verbruik per dag (normaal en dal). De app verdeelt dat over de uren: normaal over 7 tot 23 uur op werkdagen, dal over de nacht en het weekend, volgens het gekozen patroon.</p>
             </fieldset>
             <fieldset><legend>Kosten en opbrengst</legend>
+              <label>Montage en installatie per paneel (€)<input type="number" data-zon="installatie" min="0" max="2000" step="5"></label>
               <label>Aanschaf en installatie (€)<input type="number" data-zon="investering" min="0" max="200000" step="50"></label>
-              <label>Onderhoud en reservering per jaar (€)<input type="number" data-zon="onderhoud" min="0" max="5000" step="5"></label>
+              <p class="muted klein" id="zon-indicatie"></p>
+              <button type="button" class="knop" id="knop-zonindicatie">Indicatie overnemen</button>
+              <label>Onderhoud per jaar (€)<input type="number" data-zon="onderhoud" min="0" max="5000" step="5"></label>
               <label>Levensduur (jaar)<input type="number" data-zon="levensduur" min="5" max="40" step="1"></label>
               <label>Stroomprijs (€ per kWh, alles incl.; leeg = uit je contract)<input type="number" data-zon="stroomPrijs" data-leeg="ja" min="0" max="5" step="0.001"></label>
             </fieldset>
@@ -507,6 +541,32 @@
 
         <div class="tiles" id="zon-tegels"></div>
         <p class="muted" id="zon-samenvatting"></p>
+
+        <details class="card fold" open id="zon-typen">
+          <summary><h2>Paneel en omvormer</h2></summary>
+          <p class="muted">Waar de zon op het dak blijft, en wat een ander paneel of een andere omvormer had opgeleverd bij precies hetzelfde weer, dak en verbruik.</p>
+          <div class="tw">
+            <table id="tabel-zonverlies">
+              <thead><tr><th>Verlies</th><th>% van de opwek</th><th>Toelichting</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <h3 class="sub">Paneeltypes (met je huidige omvormer)</h3>
+          <div class="tw">
+            <table id="tabel-zonpanelen">
+              <thead><tr><th>Paneel</th><th>Wp, rendement</th><th>Weinig licht / warmte</th><th>Opwek kWh/jaar</th><th>Per kWp</th><th>Besparing/jaar</th><th>Investering*</th><th class="totaal">Terugverdientijd</th><th></th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <h3 class="sub">Omvormers (met je huidige paneel)</h3>
+          <div class="tw">
+            <table id="tabel-zonomvormers">
+              <thead><tr><th>Omvormer</th><th>Rendement / bij 10%</th><th>Vervangen na</th><th>Opwek kWh/jaar</th><th>Per kWp</th><th>Besparing/jaar</th><th>Investering*</th><th class="totaal">Terugverdientijd</th><th></th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <p class="muted klein" id="zon-typen-noot"></p>
+        </details>
 
         <details class="card fold" open>
           <summary><h2>Een gemiddelde dag</h2></summary>
@@ -540,7 +600,7 @@
 
         <details class="card fold" open id="zon-varianten">
           <summary><h2>Varianten vergelijken</h2></summary>
-          <p class="muted">Bewaar panelen, richting, investering en onderhoud onder een naam en vergelijk ze. Periode, verbruikspatroon, prijzen en terugleveren gelden voor alle varianten.</p>
+          <p class="muted">Bewaar panelen, paneeltype, omvormer, richting, investering en onderhoud onder een naam en vergelijk ze. Periode, verbruikspatroon, prijzen en terugleveren gelden voor alle varianten.</p>
           <form class="bar" id="variant-form">
             <input type="text" id="in-variantnaam" maxlength="40" placeholder="Naam, bijv. 10 panelen zuid" aria-label="Naam van de variant" required>
             <button type="submit" class="knop">Huidige instellingen bewaren als variant</button>
