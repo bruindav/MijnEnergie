@@ -73,3 +73,12 @@ Tabblad Simulatie, keuze Zonnepanelen. Rekent per dag met stroomdata in de gekoz
 ## Bekende beperkingen
 - Het prijsplafond van 2023 (€1,45/m³ tot 1.200 m³) zit niet in de vergelijking, dus het voordeel over 2023 is waarschijnlijk iets overschat.
 - Exports in het oude en het nieuwe formaat berekenen de kosten mogelijk niet precies hetzelfde.
+
+## P1-meter (fix-20)
+Bron: kwartierstanden die de SlimmeLezer Mini in Firestore zet (zie docs/p1-meter.md). Code: app/js/p1.js.
+- **Dag D:** verbruik = stand om 00:00 op D+1 − stand om 00:00 op D, per register. Tarief 1 = dal, tarief 2 = normaal (afname en teruglevering).
+- Ontbreekt 00:00, dan telt de eerste stand binnen het eerste uur; de dag heet dan geschat. Zonder stand van de volgende dag (zoals vandaag) wacht de dag, zodat hij later niet meer verandert.
+- **Gas dag/nacht:** dag = stand 23:00 − stand 07:00, nacht = rest. Zonder een van die standen alleen het dagtotaal.
+- **Meterwissel:** daalt een register tussen twee kwartieren, dan wordt die dag overgeslagen en gemeld.
+- **Per uur:** stand op het hele uur erna − stand op het hele uur; ontbreekt er een, dan blijft dat uur leeg.
+- **Samenvoegen:** P1-dagen vullen alleen dagen aan die nog ontbreken; dagen uit een import van de leverancier (met kosten) blijven staan.

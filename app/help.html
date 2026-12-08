@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- fix-20: uitleg P1-meter. -->
 <!-- fix-19: helppagina van MijnEnergie (los te openen, ook vanuit het DigidaveStore-overzicht). -->
 <html lang="nl">
 <head>
@@ -31,6 +32,7 @@
       <li><a href="#kosten">Kosten</a></li>
       <li><a href="#gasprijs">Gasprijs</a></li>
       <li><a href="#simulatie">Simulatie</a></li>
+      <li><a href="#p1">P1-meter</a></li>
       <li><a href="#opslag">Opslag en backup</a></li>
       <li><a href="#vragen">Vragen en problemen</a></li>
     </ol>
@@ -105,6 +107,19 @@
       <dt>Zonnepanelen</dt><dd>De app legt per uur de opwek van je panelen naast je stroomverbruik. Wat je op dat uur zelf gebruikt, hoef je niet in te kopen; de rest lever je terug. De opwek komt uit gemeten zoninstraling op jouw plaats. Vanaf 2027 stopt de salderingsregeling; de app rekent dan met de terugleververgoeding en terugleverkosten die je invult. Hiervoor heb je stroomverbruik per dag nodig.</dd>
     </dl>
     <p class="doc-tip">Een simulatie is een schatting. Gebruik hem om te verkennen, en vraag voor een aankoop altijd een offerte en advies.</p>
+  </section>
+
+  <!-- fix-20: P1-meter -->
+  <section class="card" id="p1">
+    <h2>P1-meter</h2>
+    <p>Wil je je verbruik automatisch per kwartier binnenkrijgen, zonder bestanden te downloaden? Dan kan een kleine P1-lezer in de meterkast (een SlimmeLezer Mini met MijnEnergie-firmware) je meterstanden elk kwartier in je eigen cloudopslag zetten. Daarvoor is geen computer of server nodig die aan moet blijven.</p>
+    <ul>
+      <li>Dit werkt alleen met cloudopslag: je moet ingelogd zijn met Google.</li>
+      <li>Onder <b>Gegevens → P1-meter</b> zie je wanneer de laatste meting binnenkwam. Daar zie je ook je verbruik per uur voor een dag die je kiest.</li>
+      <li>Na het inloggen vult de app ontbrekende dagen bij Gas en Stroom vanzelf aan. Een dag telt pas mee als hij helemaal voorbij is.</li>
+      <li>Dagen die je al met een bestand van je leverancier hebt ingelezen, blijven zoals ze zijn.</li>
+    </ul>
+    <p class="doc-tip">Hoe je de P1-lezer instelt, staat in <code>docs/p1-meter.md</code> in de broncode.</p>
   </section>
 
   <section class="card" id="opslag">

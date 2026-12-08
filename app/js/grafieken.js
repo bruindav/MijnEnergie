@@ -1,3 +1,4 @@
+// fix-20: staven per uur voor één dag uit de P1-meter (afname omhoog, teruglevering omlaag).
 // fix-18: kosten simulatie warmtepomp gesplitst in gas en stroom (kleur); gestapelde staven voor zonnepanelen (van het net, direct gebruikt, teruggeleverd) per uur of per maand.
 // fix-17: grafieken voor het tabblad Simulatie (kosten nu en met warmtepomp, terugverdienen).
 // fix-9: prijsgrafieken voor het tabblad Gasprijs; tijd-as gedeeld via tijdAs().
@@ -590,6 +591,55 @@ export function zonStaven(container, rijen, soort, { max = null } = {}) { // max
       const regels = [[kop], ['Verbruik', kwh(r.eigen + r.net)], ['Opwek', kwh(r.eigen + r.terug)],
         ['Direct zelf gebruikt', kwh(r.eigen)], ['Van het net', kwh(r.net)], ['Teruggeleverd', kwh(r.terug)]];
       if (soort === 'maand' && r.volledig === false) regels.push(['Dagen met data', String(r.dagen)]);
+      toonTip(event, regels);
+    })
+    .on('mouseleave', () => { markering.style('opacity', 0); verbergTip(); });
+}
+
+/**
+ * fix-20: verbruik per uur van één dag (P1-meter). rijen: [{uur, sleutel, plus, min}] waarbij plus = afname
+ * en min = teruglevering (of null). Uren zonder meting blijven leeg. klasse: CSS-klasse van de afnamestaven.
+ */
+export function uurStaven(container, rijen, { eenheid, klasse, label, titel, minLabel = 'Teruggeleverd' }) {
+  const root = d3.select(container);
+  root.selectAll('*').remove();
+  if (!rijen.some((r) => r.plus !== null)) { leeg(container, 'Geen metingen voor deze dag.'); return; }
+  const { breedte } = maat(container);
+  const h = 220;
+  const m = { l: 52, r: 12, t: 16, b: 28 };
+  const heeftMin = rijen.some((r) => (r.min ?? 0) > 0);
+  const svg = root.append('svg').attr('viewBox', `0 0 ${breedte} ${h}`).attr('width', '100%')
+    .attr('role', 'img').attr('aria-label', `${label} per uur`);
+  const x = d3.scaleBand().domain(rijen.map((r) => r.sleutel)).range([m.l, breedte - m.r]).paddingInner(0.15);
+  const hoog = d3.max(rijen, (r) => r.plus ?? 0) || 0;
+  const laag = heeftMin ? -(d3.max(rijen, (r) => r.min ?? 0) || 0) : 0;
+  const y = d3.scaleLinear().domain([laag, hoog || 0.1]).nice().range([h - m.b, m.t]);
+  const getal = nl.format(',.2f');
+  svg.append('g').attr('class', 'as as-y').attr('transform', `translate(${m.l},0)`)
+    .call(d3.axisLeft(y).ticks(5).tickSize(-(breedte - m.l - m.r)).tickFormat(nl.format(',.1f')))
+    .call((g) => g.select('.domain').remove());
+  svg.append('text').attr('class', 'as-titel').attr('x', m.l).attr('y', m.t - 5).text(heeftMin ? `${titel}: boven van het net, onder teruggeleverd (${eenheid} per uur)` : `${titel} (${eenheid} per uur)`);
+  const nul = y(0);
+  svg.append('g').selectAll('rect').data(rijen.filter((r) => r.plus > 0)).join('rect').attr('class', klasse)
+    .attr('x', (r) => x(r.sleutel)).attr('width', x.bandwidth())
+    .attr('y', (r) => y(r.plus)).attr('height', (r) => Math.max(0, nul - y(r.plus)));
+  if (heeftMin) {
+    svg.append('g').selectAll('rect').data(rijen.filter((r) => r.min > 0)).join('rect').attr('class', 'zon-eigen')
+      .attr('x', (r) => x(r.sleutel)).attr('width', x.bandwidth())
+      .attr('y', nul).attr('height', (r) => Math.max(0, y(-r.min) - nul));
+  }
+  svg.append('g').attr('class', 'as as-x').attr('transform', `translate(0,${h - m.b})`)
+    .call(d3.axisBottom(x).tickValues(rijen.filter((r) => r.uur % 3 === 0).map((r) => r.sleutel)).tickFormat((u) => `${u}:00`).tickSizeOuter(0))
+    .call((g) => g.select('.domain').remove());
+  const markering = svg.append('rect').attr('class', 'hover-kolom').attr('y', m.t)
+    .attr('height', h - m.t - m.b).attr('width', x.bandwidth()).style('opacity', 0);
+  svg.append('g').selectAll('rect').data(rijen).join('rect').attr('class', 'raak')
+    .attr('x', (r) => x(r.sleutel) - x.step() * x.paddingInner() / 2).attr('width', x.step())
+    .attr('y', m.t).attr('height', h - m.t - m.b)
+    .on('mousemove', (event, r) => {
+      markering.attr('x', x(r.sleutel)).style('opacity', 1);
+      const regels = [[`${r.uur}:00 tot ${r.uur + 1}:00`], [label, r.plus === null ? 'geen meting' : `${getal(r.plus)} ${eenheid}`]];
+      if (heeftMin && r.min !== null) regels.push([minLabel, `${getal(r.min)} ${eenheid}`]);
       toonTip(event, regels);
     })
     .on('mouseleave', () => { markering.style('opacity', 0); verbergTip(); });

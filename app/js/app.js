@@ -1,3 +1,4 @@
+// fix-20: P1-meter: standen uit Firestore omrekenen naar dagen (aanvullen) en verbruik per uur van één dag tonen.
 // fix-18: Simulatie: keuze hybride warmtepomp of zonnepanelen; zonnepanelen-simulatie per uur (zon.js).
 // fix-17: tabblad Simulatie (hybride warmtepomp: kosten en terugverdientijd; warm water/koken en stroomprijs instelbaar).
 // fix-15: contracten per periode en netbeheer per netbeheerder in het tabblad Kosten.
@@ -16,11 +17,12 @@
 /* global d3 */
 import { leesCsv, dekking, kaleRijen } from './data.js';
 import { DRAGERS, controleer, naarWeergave, snoei } from './drager.js';
+import { schoneMetingen, p1NaarDagen, urenVanDag, volgendeDag } from './p1.js'; // fix-20
 import { standenNaarDagen } from './meterstanden.js';
 import { leesImportBestand, voegSamen } from './import.js';
 import { vulTemperaturenAan, LOCATIE, zoekLocatie } from './temperatuur.js';
 import { perPeriode, kerncijfers, standaardKernjaar, maandOverJaren, volleJaren, MIN_DAGEN_MAAND } from './bereken.js';
-import { periodeGrafiek, maandLijnen, spreiding, jaarKleur, fmt, zetDrager, prijsLijnen, voordeelStaven, fmtM3Prijs, periodeLabel, kostenStaven, simulatieStaven, terugverdienGrafiek, zonStaven } from './grafieken.js';
+import { periodeGrafiek, maandLijnen, spreiding, jaarKleur, fmt, zetDrager, prijsLijnen, voordeelStaven, fmtM3Prijs, periodeLabel, kostenStaven, simulatieStaven, terugverdienGrafiek, zonStaven, uurStaven } from './grafieken.js';
 import { laadTarieven, laadDagprijzen, prijsPerPeriode, ebTarief, STANDAARD_OPSLAG, BTW } from './gasprijs.js';
 import {
   ONDERDELEN, kostenPerMaand, laadStroomTarieven, schoneKosten, // fix-14
@@ -99,6 +101,7 @@ function kiesTab(naam) {
   if (naam === 'gasprijs') tekenGasprijs();
   if (naam === 'kosten') tekenKosten();
   if (naam === 'simulatie') tekenSimulatie();
+  if (naam === 'gegevens' && p1Actief()) tekenP1Uren(); // fix-20
 }
 
 // ---------- gegevens laden ----------
@@ -221,6 +224,7 @@ function toonInlog() {
   $('knop-inloggen').hidden = ingelogd;
   $('knop-uitloggen').hidden = !ingelogd;
   $('knop-lokaal-naar-cloud').hidden = !ingelogd;
+  toonP1Kaart(); // fix-20
   $('opslag-uitleg').textContent = ingelogd
     ? 'Je gegevens staan in je eigen Firebase-database en zijn beschikbaar op elk apparaat waarop je inlogt. Een backup downloaden kan nog steeds.'
     : 'Je gegevens staan in een lokale database in deze browser op dit apparaat. Er gaat niets naar een server. Maak af en toe een backup: als je de browsergegevens wist, ben je ze anders kwijt.';
@@ -452,6 +456,7 @@ async function wisselOpslag(gebruiker) {
     opslag = cloud;
     await laadUitOpslag();
     melding('melding-opslag', `Ingelogd als ${gebruiker.email || gebruiker.uid}.`, 'ok');
+    werkP1Bij({ stil: true }); // fix-20: nieuwe P1-dagen automatisch aanvullen
   } catch (fout) {
     opslag = lokaal;
     await laadUitOpslag();
@@ -687,14 +692,105 @@ function teken() {
   spreiding($('grafiek-spreiding'), staat.dagen, staat.jaarSpreiding ? Number(staat.jaarSpreiding) : null);
 }
 
-async function metTemperaturen(dagen, regels) {
+async function metTemperaturen(dagen, regels, meldId = 'melding-import') { // fix-20: meldId
   if (!$('in-temperatuur').checked) return dagen;
-  melding('melding-import', `${regels.join('\n')}\nTemperaturen ophalen…`);
+  melding(meldId, `${regels.join('\n')}\nTemperaturen ophalen…`);
   const plek = weerLocatie();
   const t = await vulTemperaturenAan(dagen, plek);
   if (t.aangevuld) regels.push(`   Temperaturen van ${t.aangevuld} dagen aangevuld (Open-Meteo, ${plek.naam}).`);
   if (t.ontbreekt) regels.push(`   ${t.ontbreekt} dagen nog zonder temperatuur${t.fout ? ` (${t.fout})` : ' (recente dagen komen er na een paar dagen bij)'}.`);
   return t.dagen;
+}
+
+// ---------- fix-20: P1-meter ----------
+const p1 = { bezig: false, laatste: null, dagen: null, getekend: null };
+const p1Actief = () => opslag.soort === 'firebase' && staat.adres === HOOFDADRES && typeof opslag.p1Dagen === 'function';
+
+function toonP1Kaart() {
+  const aan = p1Actief();
+  $('p1-kaart').hidden = !aan;
+  if (!aan) return;
+  const status = $('p1-status');
+  status.replaceChildren();
+  const rij = (k, v) => { status.append(el('dt', k), el('dd', v)); };
+  if (!p1.laatste) {
+    rij('Laatste meting', p1.dagen === null ? 'nog niet opgehaald' : 'geen metingen gevonden');
+  } else {
+    const tijd = `${String(Math.floor(p1.laatste.min / 60)).padStart(2, '0')}:${String(p1.laatste.min % 60).padStart(2, '0')}`;
+    rij('Laatste meting', `${datumNL(p1.laatste.dag)} om ${tijd}`);
+  }
+  if (!$('in-p1-dag').value) $('in-p1-dag').value = vandaagNL();
+}
+
+/** Haalt P1-standen op en vult ontbrekende dagen van gas en stroom aan. stil: alleen melden als er iets nieuw is. */
+async function werkP1Bij({ stil = false } = {}) {
+  if (!p1Actief() || p1.bezig) return;
+  p1.bezig = true;
+  const regels = [];
+  try {
+    if (!stil) melding('melding-p1', 'P1-metingen ophalen…');
+    // Alleen dagen vanaf de laatste bekende dag ophalen; ontbreekt een drager, dan alles.
+    const laatst = ['gas', 'stroom'].map((d) => staat.data[d].rijen.at(-1)?.datum || '2000-01-01').sort()[0];
+    const per = schoneMetingen(await opslag.p1Dagen(laatst));
+    const r = p1NaarDagen(per);
+    p1.dagen = per.size;
+    if (r.laatste) p1.laatste = r.laatste;
+    let nieuw = 0;
+    const bron = (drager) => {
+      const oud = staat.data[drager].bron || '';
+      return (oud.includes('P1-meter') ? oud : (oud ? `${oud.slice(0, 180)} + P1-meter` : 'P1-meter')).slice(0, 200);
+    };
+    if (r.gas.length) {
+      const s1 = voegSamen(staat.data.gas.rijen, r.gas, { alleenAanvullen: true });
+      if (s1.toegevoegd) {
+        nieuw += s1.toegevoegd;
+        regels.push(`Gas: ${s1.toegevoegd} ${s1.toegevoegd === 1 ? 'dag' : 'dagen'} toegevoegd uit de P1-meter.`);
+        const gas = await metTemperaturen(controleer('gas', s1.dagen), regels, 'melding-p1');
+        await zetDataset('gas', controleer('gas', gas), bron('gas'));
+      }
+    }
+    if (r.stroom.length) {
+      const s2 = voegSamen(staat.data.stroom.rijen, r.stroom, { alleenAanvullen: true });
+      if (s2.toegevoegd) {
+        nieuw += s2.toegevoegd;
+        regels.push(`Stroom: ${s2.toegevoegd} ${s2.toegevoegd === 1 ? 'dag' : 'dagen'} toegevoegd uit de P1-meter.`);
+        const gasTemp = new Map(staat.data.gas.rijen.filter((g) => g.temp_gem !== null).map((g) => [g.datum, g]));
+        let stroom = s2.dagen.map((d) => (d.temp_gem === null && gasTemp.has(d.datum)
+          ? { ...d, temp_gem: gasTemp.get(d.datum).temp_gem, temp_min: gasTemp.get(d.datum).temp_min, temp_max: gasTemp.get(d.datum).temp_max } : d));
+        stroom = await metTemperaturen(controleer('stroom', stroom), regels, 'melding-p1');
+        await zetDataset('stroom', controleer('stroom', stroom), bron('stroom'));
+      }
+    }
+    regels.push(...r.meldingen);
+    if (nieuw) toonBesteDrager(staat.drager);
+    toonP1Kaart();
+    if (nieuw || !stil) {
+      if (!nieuw) regels.unshift(per.size ? 'Geen nieuwe volledige dagen (een dag telt pas mee als de eerste meting van de volgende dag binnen is).' : 'Nog geen P1-metingen gevonden. Staat de P1-lezer aan en zijn de Firestore-regels ingesteld?');
+      melding('melding-p1', regels.join('\n'), nieuw ? 'ok' : (per.size ? '' : 'let-op'));
+    }
+  } catch (fout) {
+    if (!stil) melding('melding-p1', `P1-metingen ophalen mislukt: ${fout.message}`, 'fout');
+  } finally {
+    p1.bezig = false;
+  }
+}
+
+/** Tekent het verbruik per uur van de gekozen dag. */
+async function tekenP1Uren() {
+  if (!p1Actief()) return;
+  const dag = $('in-p1-dag').value;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dag)) return;
+  try {
+    const per = schoneMetingen(await opslag.p1Dagen(dag, volgendeDag(dag)));
+    const uren = urenVanDag(per, dag);
+    uurStaven($('grafiek-p1-stroom'), uren.map((u) => ({ uur: u.uur, sleutel: u.sleutel, plus: u.stroom, min: u.terug })),
+      { eenheid: 'kWh', klasse: 'sim-stroom', label: 'Stroom van het net', titel: 'Stroom' });
+    uurStaven($('grafiek-p1-gas'), uren.map((u) => ({ uur: u.uur, sleutel: u.sleutel, plus: u.gas, min: null })),
+      { eenheid: 'm³', klasse: 'sim-gas', label: 'Gas', titel: 'Gas' });
+    p1.getekend = dag;
+  } catch (fout) {
+    melding('melding-p1', `Metingen van ${datumNL(dag)} ophalen mislukt: ${fout.message}`, 'fout');
+  }
 }
 
 // ---------- fix-9: tabblad Gasprijs ----------
@@ -1642,6 +1738,10 @@ function koppel() {
   $('kies-maand').addEventListener('change', (e) => { staat.maand = Number(e.target.value); tekenMaandtabel(); });
   $('kies-kernjaar').addEventListener('change', (e) => { staat.kernJaar = Number(e.target.value); tekenKerncijfers(); });
   $('kies-jaar-spreiding').addEventListener('change', (e) => { staat.jaarSpreiding = e.target.value; teken(); });
+
+  // fix-20: P1-meter
+  $('knop-p1').addEventListener('click', () => { werkP1Bij(); tekenP1Uren(); });
+  $('in-p1-dag').addEventListener('change', tekenP1Uren);
 
   $('in-csv').addEventListener('change', async (e) => {
     const bestanden = [...e.target.files];

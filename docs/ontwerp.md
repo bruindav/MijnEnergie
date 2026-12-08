@@ -1,3 +1,4 @@
+<!-- fix-20: paragraaf P1-meter. -->
 <!-- fix-1, bijgewerkt in fix-2 t/m fix-18 -->
 # Ontwerp MijnEnergie
 
@@ -57,6 +58,9 @@ Eis (dave, 5-12-2026): geen server op een laptop. Voor dave staat de data in Fir
 3. Maak een Firestore-database aan (regio europe-west).
 4. Projectinstellingen → Je apps → Web-app: zet het `firebaseConfig`-blok in `app/js/firebase-config.js`.
 5. Log één keer in via de app. De app toont onder Gegevens je gebruikers-ID. Zet dat ID in `firebase/firestore.rules` op de plek van `EIGENAAR_UID` en plak de regels in de console bij Firestore → Regels.
+
+## P1-meter (fix-20)
+Een SlimmeLezer Mini met eigen ESPHome-config (`esphome/mijnenergie-p1.yaml`) schrijft elk kwartier de meterstanden via de Firestore REST-API naar `gebruikers/{uid}/p1/{dag}`. De dongle logt niet in; de Firestore-regels laten alleen aanmaken/aanvullen toe met een geheime sleutel die alleen in de console en op de dongle staat. De app leest die documenten na het inloggen, rekent ze om (`app/js/p1.js`) en vult ontbrekende dagen bij gas en stroom aan. Rechtstreeks uitlezen vanuit de browser is bewust niet gekozen: het werkt alleen thuis, in Chrome/Edge, en bouwt geen geschiedenis op. Zie `docs/p1-meter.md`.
 
 ## Datamodel
 
