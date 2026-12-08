@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- fix-22: thuisbatterij(en) in de zonnepanelen-simulatie: velden, kaart Thuisbatterij, laden/ontladen in de grafieken. -->
 <!-- fix-21: zonnepanelen-simulatie met keuze voor paneeltype en omvormertype, eigen datasheetwaarden en een vergelijking van de types. -->
 <!-- fix-20: blok P1-meter onder Gegevens (status, bijwerken, verbruik per uur van een dag). -->
 <!-- fix-1: eerste versie van de MijnEnergie-webapp (tabblad Verbruik + Gegevens). -->
@@ -511,6 +512,29 @@
               </div>
               <p class="muted klein" id="zon-omv-uitleg"></p>
             </fieldset>
+            <fieldset class="breed"><legend>Thuisbatterij</legend>
+              <div class="rij">
+                <label>Aantal batterijen (0 = geen)<input type="number" data-zon="batAantal" min="0" max="10" step="1"></label>
+                <label>Batterij<select data-zon="batterij" id="kies-zonbatterij"></select></label>
+              </div>
+              <div class="rij">
+                <label>Opslag per batterij (kWh)<input type="number" data-zon="batKwh" min="0.5" max="50" step="0.01"></label>
+                <label>Daarvan bruikbaar (%)<input type="number" data-zon="batBruikbaar" min="50" max="100" step="1"></label>
+              </div>
+              <div class="rij">
+                <label>Laad- en ontlaadvermogen (kW per batterij)<input type="number" data-zon="batVermogen" min="0.1" max="20" step="0.1"></label>
+                <label>Rendement heen en terug (%)<input type="number" data-zon="batRendement" min="50" max="99" step="1"></label>
+              </div>
+              <div class="rij">
+                <label>Sluipverbruik (W per batterij)<input type="number" data-zon="batSluip" min="0" max="100" step="1"></label>
+                <label>Vervangen na (jaar)<input type="number" data-zon="batLevensduur" min="3" max="30" step="1"></label>
+              </div>
+              <div class="rij">
+                <label>Prijs per batterij (€)<input type="number" data-zon="batPrijs" min="0" max="30000" step="10"></label>
+                <label>Installatie, eenmalig (€)<input type="number" data-zon="batInstallatie" min="0" max="10000" step="10"></label>
+              </div>
+              <p class="muted klein" id="zon-bat-uitleg"></p>
+            </fieldset>
             <fieldset><legend>Opbrengst</legend>
               <label>Overig verlies (%)<input type="number" data-zon="overig" min="0" max="50" step="0.5"></label>
               <label>Weer<select data-zon="weer"><option value="echt">Werkelijk weer</option><option value="gemiddeld">Gemiddeld jaar</option></select></label>
@@ -570,7 +594,7 @@
 
         <details class="card fold" open>
           <summary><h2>Een gemiddelde dag</h2></summary>
-          <p class="muted">Per uur: wat je verbruikt en wat de panelen opwekken. Groen gebruik je direct zelf, blauw haal je nog van het net, geel lever je terug.</p>
+          <p class="muted">Per uur: wat je verbruikt en wat de panelen opwekken. Groen gebruik je direct zelf, blauw haal je nog van het net, geel lever je terug. Met een batterij: roze gaat de batterij in, paars komt er later weer uit.</p>
           <div class="bar">
             <div class="seg" role="group" aria-label="Seizoen" id="kies-seizoen">
               <button type="button" data-waarde="winter">Winter</button>
@@ -583,6 +607,8 @@
           <div class="legend">
             <span><i class="sw sw-zoneigen"></i>Direct zelf gebruikt</span>
             <span><i class="sw sw-zonnet"></i>Van het net</span>
+            <span class="zon-bat-legenda" hidden><i class="sw sw-zonuit"></i>Uit de batterij</span>
+            <span class="zon-bat-legenda" hidden><i class="sw sw-zonlaad"></i>In de batterij</span>
             <span><i class="sw sw-zonterug"></i>Teruggeleverd</span>
           </div>
           <p class="muted" id="zon-dag-uitleg"></p>
@@ -594,20 +620,42 @@
           <div class="legend">
             <span><i class="sw sw-zoneigen"></i>Direct zelf gebruikt</span>
             <span><i class="sw sw-zonnet"></i>Van het net</span>
+            <span class="zon-bat-legenda" hidden><i class="sw sw-zonuit"></i>Uit de batterij</span>
+            <span class="zon-bat-legenda" hidden><i class="sw sw-zonlaad"></i>In de batterij</span>
             <span><i class="sw sw-zonterug"></i>Teruggeleverd</span>
           </div>
         </details>
 
+        <details class="card fold" open id="zon-batterij">
+          <summary><h2>Thuisbatterij</h2></summary>
+          <p class="muted">Een batterij laadt met stroom die je anders teruglevert en geeft die 's avonds en 's nachts weer af. Vanaf 2027 levert dat meer op, omdat teruggeleverde stroom dan bijna niets meer oplevert. Elke rij rekent met hetzelfde dak, weer en verbruik.</p>
+          <h3 class="sub">Aantal batterijen (van het gekozen type)</h3>
+          <div class="tw">
+            <table id="tabel-zonbataantal">
+              <thead><tr><th>Batterijen</th><th>Bruikbaar</th><th>Zelf opgewekt</th><th>Teruggeleverd</th><th>Uit de batterij</th><th>Extra besparing/jaar</th><th>Kosten batterij</th><th class="totaal">Batterij terugverdiend</th><th></th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <h3 class="sub" id="zon-battype-kop">Batterijtypes</h3>
+          <div class="tw">
+            <table id="tabel-zonbattype">
+              <thead><tr><th>Batterij</th><th>Bruikbaar</th><th>Zelf opgewekt</th><th>Teruggeleverd</th><th>Uit de batterij</th><th>Extra besparing/jaar</th><th>Kosten batterij</th><th class="totaal">Batterij terugverdiend</th><th></th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <p class="muted klein" id="zon-bat-noot"></p>
+        </details>
+
         <details class="card fold" open id="zon-varianten">
           <summary><h2>Varianten vergelijken</h2></summary>
-          <p class="muted">Bewaar panelen, paneeltype, omvormer, richting, investering en onderhoud onder een naam en vergelijk ze. Periode, verbruikspatroon, prijzen en terugleveren gelden voor alle varianten.</p>
+          <p class="muted">Bewaar panelen, paneeltype, omvormer, batterij, richting, investering en onderhoud onder een naam en vergelijk ze. Periode, verbruikspatroon, prijzen en terugleveren gelden voor alle varianten.</p>
           <form class="bar" id="variant-form">
             <input type="text" id="in-variantnaam" maxlength="40" placeholder="Naam, bijv. 10 panelen zuid" aria-label="Naam van de variant" required>
             <button type="submit" class="knop">Huidige instellingen bewaren als variant</button>
           </form>
           <div class="tw">
             <table id="tabel-varianten">
-              <thead><tr><th>Variant</th><th>Panelen</th><th>Opwek kWh/jaar</th><th>Direct gebruikt</th><th>Besparing/jaar</th><th>Investering</th><th class="totaal">Terugverdientijd</th><th></th></tr></thead>
+              <thead><tr><th>Variant</th><th>Panelen</th><th>Opwek kWh/jaar</th><th>Zelf gebruikt</th><th>Besparing/jaar</th><th>Investering</th><th class="totaal">Terugverdientijd</th><th></th></tr></thead>
               <tbody></tbody>
             </table>
           </div>
@@ -623,7 +671,7 @@
           <summary><h2>Tabel per maand</h2></summary>
           <div class="tw">
             <table id="tabel-zon">
-              <thead><tr><th>Maand</th><th>Verbruik (kWh)</th><th>Opwek (kWh)</th><th>Direct gebruikt</th><th>Teruggeleverd</th><th>Van het net</th><th class="totaal">Besparing</th></tr></thead>
+              <thead><tr><th>Maand</th><th>Verbruik (kWh)</th><th>Opwek (kWh)</th><th>Direct gebruikt</th><th>Uit de batterij</th><th>Teruggeleverd</th><th>Van het net</th><th class="totaal">Besparing</th></tr></thead>
               <tbody></tbody>
             </table>
           </div>

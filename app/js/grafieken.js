@@ -1,3 +1,4 @@
+// fix-22: zonStaven toont ook laden en ontladen van een thuisbatterij.
 // fix-20: staven per uur voor één dag uit de P1-meter (afname omhoog, teruglevering omlaag).
 // fix-18: kosten simulatie warmtepomp gesplitst in gas en stroom (kleur); gestapelde staven voor zonnepanelen (van het net, direct gebruikt, teruggeleverd) per uur of per maand.
 // fix-17: grafieken voor het tabblad Simulatie (kosten nu en met warmtepomp, terugverdienen).
@@ -557,10 +558,12 @@ export function zonStaven(container, rijen, soort, { max = null } = {}) { // max
   const m = { l: 56, r: 12, t: 16, b: 28 };
   const svg = root.append('svg').attr('viewBox', `0 0 ${breedte} ${h}`).attr('width', '100%')
     .attr('role', 'img').attr('aria-label', soort === 'uur' ? 'Verbruik en opwek per uur op een gemiddelde dag' : 'Verbruik en opwek per maand');
-  const velden = [['net', 'zon-net'], ['eigen', 'zon-eigen'], ['terug', 'zon-terug']];
-  const reeks = d3.stack().keys(velden.map((v) => v[0]))(rijen);
+  // fix-22: met batterij ook 'uit de batterij' (bij verbruik) en 'in de batterij' (bij opwek)
+  const velden = [['net', 'zon-net'], ['uit', 'zon-uit'], ['eigen', 'zon-eigen'], ['laad', 'zon-laad'], ['terug', 'zon-terug']];
+  const metBat = rijen.some((r) => (r.uit ?? 0) > 0 || (r.laad ?? 0) > 0);
+  const reeks = d3.stack().keys(velden.map((v) => v[0])).value((r, k) => r[k] ?? 0)(rijen);
   const x = d3.scaleBand().domain(rijen.map((r) => r.sleutel)).range([m.l, breedte - m.r]).paddingInner(soort === 'uur' ? 0.15 : 0.25);
-  const hoog = Math.max(max ?? 0, d3.max(rijen, (r) => r.net + r.eigen + r.terug));
+  const hoog = Math.max(max ?? 0, d3.max(rijen, (r) => r.net + r.eigen + r.terug + (r.uit ?? 0) + (r.laad ?? 0)));
   const y = d3.scaleLinear().domain([0, hoog || 1]).nice().range([h - m.b, m.t]);
   const getal = soort === 'uur' ? nl.format(',.1f') : nl.format(',.0f');
   svg.append('g').attr('class', 'as as-y').attr('transform', `translate(${m.l},0)`)
@@ -588,8 +591,10 @@ export function zonStaven(container, rijen, soort, { max = null } = {}) { // max
     .on('mousemove', (event, r) => {
       markering.attr('x', x(r.sleutel)).style('opacity', 1);
       const kop = soort === 'uur' ? `${r.uur}:00 tot ${r.uur + 1}:00` : periodeLabel(r.sleutel, 'maand');
-      const regels = [[kop], ['Verbruik', kwh(r.eigen + r.net)], ['Opwek', kwh(r.eigen + r.terug)],
-        ['Direct zelf gebruikt', kwh(r.eigen)], ['Van het net', kwh(r.net)], ['Teruggeleverd', kwh(r.terug)]];
+      const regels = [[kop], ['Verbruik', kwh(r.eigen + r.net + (r.uit ?? 0))], ['Opwek', kwh(r.eigen + r.terug + (r.laad ?? 0))],
+        ['Direct zelf gebruikt', kwh(r.eigen)]];
+      if (metBat) regels.push(['Uit de batterij', kwh(r.uit ?? 0)], ['In de batterij', kwh(r.laad ?? 0)]); // fix-22
+      regels.push(['Van het net', kwh(r.net)], ['Teruggeleverd', kwh(r.terug)]);
       if (soort === 'maand' && r.volledig === false) regels.push(['Dagen met data', String(r.dagen)]);
       toonTip(event, regels);
     })

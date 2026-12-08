@@ -3,6 +3,7 @@
 // Verbruik per uur: het dagverbruik (normaal- en dalregister) verdeeld met een uurprofiel.
 // Opwek per uur: instraling op het paneelvlak van die dag (Open-Meteo, werkelijk weer) of een gemiddeld jaar.
 // Zie docs/rekenregels.md, "Simulatie: zonnepanelen".
+// fix-22: thuisbatterij(en): laden met overschot, ontladen bij tekort, per uur met laadtoestand die doorloopt over de dagen.
 // fix-21: paneeltype (rendement, low-light bij 200 W/m², temperatuurcoëfficiënt, prijs per Wp) en omvormertype
 // (string, optimizers, micro; deellastrendement, vermogen, schaduw) per uur doorgerekend; vervanging omvormer in het terugverdienen.
 import { stroomPrijsPerKwh } from './kosten.js';
@@ -79,6 +80,19 @@ export const SCHADUW = {
   veel: { label: 'Veel (boom of gebouw, meerdere uren per dag)', string: 20, paneel: 9 },
 };
 
+// ---------- fix-22: thuisbatterijen ----------
+// Indicaties december 2026 (fabrikanten, Nederlandse prijsvergelijkers), afgerond. kwh = opslag per batterij,
+// bruikbaar = % daarvan dat je mag gebruiken, vermogen = laden/ontladen in kW per batterij, rendement = heen en terug (AC),
+// sluip = eigen verbruik in W per batterij, prijs = per batterij, installatie = eenmalig, levensduur = jaren tot vervanging.
+export const BATTERIJEN = {
+  homewizard: { label: 'HomeWizard Plug-In Battery (stekker)', batKwh: 2.7, batBruikbaar: 100, batVermogen: 0.8, batRendement: 85, batSluip: 5, batPrijs: 1300, batInstallatie: 0, batLevensduur: 12 },
+  zendure: { label: 'Zendure SolarFlow 2400 AC (stekker)', batKwh: 2.4, batBruikbaar: 95, batVermogen: 0.8, batRendement: 85, batSluip: 10, batPrijs: 1000, batInstallatie: 0, batLevensduur: 12 },
+  marstek: { label: 'Marstek Venus E 3.0 (stekker, eigen groep)', batKwh: 5.12, batBruikbaar: 90, batVermogen: 2.5, batRendement: 85, batSluip: 15, batPrijs: 1300, batInstallatie: 250, batLevensduur: 12 },
+  vast: { label: 'Vaste batterij 5 kWh (bijv. Huawei LUNA2000, BYD)', batKwh: 5, batBruikbaar: 100, batVermogen: 2.5, batRendement: 90, batSluip: 10, batPrijs: 2600, batInstallatie: 1200, batLevensduur: 15 },
+  groot: { label: 'Grote vaste batterij 13,5 kWh (bijv. Tesla Powerwall 3)', batKwh: 13.5, batBruikbaar: 100, batVermogen: 5, batRendement: 89, batSluip: 20, batPrijs: 8500, batInstallatie: 1500, batLevensduur: 15 },
+};
+export const BATTERIJ_VELDEN = ['batKwh', 'batBruikbaar', 'batVermogen', 'batRendement', 'batSluip', 'batPrijs', 'batInstallatie', 'batLevensduur'];
+
 export const STANDAARD_ZON = {
   aantal: 10, // panelen
   paneel: 'topcon', // fix-21: sleutel uit PANELEN of 'eigen'
@@ -86,6 +100,9 @@ export const STANDAARD_ZON = {
   omvormer: 'string', // fix-21: sleutel uit OMVORMERS of 'eigen'
   ...OMVORMERS.string,
   schaduw: 'geen',
+  batAantal: 0, // fix-22: aantal batterijen (0 = geen)
+  batterij: 'homewizard', // fix-22: sleutel uit BATTERIJEN of 'eigen'
+  ...BATTERIJEN.homewizard,
   richting: 'zuid',
   helling: 35, // graden (0 = plat)
   overig: 5, // fix-21: % overig verlies: kabels, vuil, sneeuw, afwijking van de opgegeven Wp
@@ -105,6 +122,8 @@ const GRENZEN = {
   aantal: [1, 200], wp: [50, 1000], helling: [0, 90], overig: [0, 50], degradatie: [0, 3], levensduur: [5, 40],
   investering: [0, 200000], onderhoud: [0, 5000], vergoeding: [0, 1], terugkosten: [0, 1], stroomPrijs: [0, 5],
   rendement: [10, 30], lowlight: [0, 15], tempco: [-0.6, 0], prijsWp: [0, 5], installatie: [0, 2000],
+  batAantal: [0, 10], batKwh: [0.5, 50], batBruikbaar: [50, 100], batVermogen: [0.1, 20], batRendement: [50, 99], batSluip: [0, 100],
+  batPrijs: [0, 30000], batInstallatie: [0, 10000], batLevensduur: [3, 30],
   omvRendement: [80, 99.9], omvDeellast: [60, 99.9], omvVermogen: [30, 200], omvPrijs: [0, 20000], omvPrijsPaneel: [0, 1000], omvLevensduur: [3, 40],
 };
 
@@ -126,6 +145,8 @@ export function schoneZon(s) {
   if (Object.hasOwn(OMVORMER_SOORTEN, s.omvSoort)) uit.omvSoort = s.omvSoort;
   if (Object.hasOwn(SCHADUW, s.schaduw)) uit.schaduw = s.schaduw;
   if (uit.omvDeellast > uit.omvRendement) uit.omvDeellast = uit.omvRendement;
+  uit.batAantal = Math.round(uit.batAantal); // fix-22
+  uit.batterij = Object.hasOwn(BATTERIJEN, s.batterij) ? s.batterij : (s.batterij === undefined ? STANDAARD_ZON.batterij : 'eigen');
   return uit;
 }
 
@@ -140,6 +161,15 @@ export function kiesOmvormer(z, sleutel) {
   const { label, ...w } = OMVORMERS[sleutel];
   return schoneZon({ ...z, ...w, omvormer: sleutel });
 }
+
+/** fix-22: zet de waarden van een batterijtype uit de lijst in de instellingen. */
+export function kiesBatterij(z, sleutel) {
+  if (!Object.hasOwn(BATTERIJEN, sleutel)) return schoneZon({ ...z, batterij: 'eigen' });
+  const { label, ...w } = BATTERIJEN[sleutel];
+  return schoneZon({ ...z, ...w, batterij: sleutel });
+}
+/** fix-22: aanschaf van de batterij(en) incl. installatie; 0 zonder batterij. */
+export const batterijKosten = (z) => (z.batAantal > 0 ? z.batAantal * z.batPrijs + z.batInstallatie : 0);
 
 export const kwp = (z) => (z.aantal * z.wp) / 1000;
 /** fix-21: dakoppervlak in m²: Wp ÷ (rendement × 1000 W/m²). */
@@ -164,14 +194,15 @@ export function omvormerRendement(p, z) {
 }
 
 // ---------- varianten vergelijken ----------
-export const VARIANT_VELDEN = ['aantal', 'richting', 'helling', 'overig', 'investering', 'onderhoud', 'installatie', 'schaduw', 'paneel', ...PANEEL_VELDEN, 'omvormer', ...OMVORMER_VELDEN]; // fix-21
+export const VARIANT_VELDEN = ['aantal', 'richting', 'helling', 'overig', 'investering', 'onderhoud', 'installatie', 'schaduw', 'paneel', ...PANEEL_VELDEN, 'omvormer', ...OMVORMER_VELDEN, 'batAantal', 'batterij', ...BATTERIJ_VELDEN]; // fix-21, fix-22
 export const MAX_VARIANTEN = 8;
 export function schoneVariant(v) {
   if (!v || typeof v !== 'object') return null;
   const naam = String(v.naam ?? '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 40);
   if (!naam) return null;
   // fix-21: oudere varianten (fix-18) hebben geen paneel- en omvormertype: dan de standaard, met hun eigen Wp
-  const s = schoneZon(v.paneel === undefined ? { ...v, paneel: 'eigen' } : v);
+  // fix-22: oudere varianten zonder batterij blijven zonder batterij
+  const s = schoneZon({ ...(v.paneel === undefined ? { ...v, paneel: 'eigen' } : v), batAantal: v.batAantal ?? 0 });
   return { naam, ...Object.fromEntries(VARIANT_VELDEN.map((k) => [k, s[k]])) };
 }
 export const schoneVarianten = (l) => (Array.isArray(l) ? l.slice(0, MAX_VARIANTEN).map(schoneVariant).filter(Boolean) : []);
@@ -351,8 +382,14 @@ export function simuleerZon(dagen, z, { instraling = null, loc, t, kostInst }) {
   const vastVerlies = (1 - (soort.paneelniveau ? schaduw.paneel : schaduw.string) / 100) * (1 - z.overig / 100);
   const acMax = (p * deel * z.omvVermogen) / 100; // kW AC per richting (bij oost-west: een MPPT-ingang of micro's per kant)
   const stap = { ideaal: 0, lowlight: 0, temp: 0, dc: 0, ac: 0, afgekapt: 0 };
+  // fix-22: batterij; het rendement heen en terug wordt gelijk verdeeld over laden en ontladen
+  const bat = z.batAantal > 0 ? {
+    cap: (z.batAantal * z.batKwh * z.batBruikbaar) / 100, kw: z.batAantal * z.batVermogen,
+    eta: Math.sqrt(z.batRendement / 100), sluip: (z.batAantal * z.batSluip) / 1000,
+  } : null;
+  let soc = 0;
   const maanden = new Map();
-  const seizoen = new Map(SEIZOENEN.map((s) => [s.sleutel, { dagen: 0, verbruik: new Array(24).fill(0), opwek: new Array(24).fill(0), eigen: new Array(24).fill(0) }]));
+  const seizoen = new Map(SEIZOENEN.map((s) => [s.sleutel, { dagen: 0, verbruik: new Array(24).fill(0), opwek: new Array(24).fill(0), eigen: new Array(24).fill(0), laad: new Array(24).fill(0), uit: new Array(24).fill(0) }]));
   let gemiddeldGebruikt = 0; let zonderContract = 0; let bestaandeTerug = 0;
   for (const r of dagen) {
     const verbruik = verbruikPerUur(r, z.profiel);
@@ -382,15 +419,26 @@ export function simuleerZon(dagen, z, { instraling = null, loc, t, kostInst }) {
     if (!prijs.metContract) zonderContract++;
     bestaandeTerug += (r.terug_normaal ?? 0) + (r.terug_dal ?? 0);
     const sl = r.datum.slice(0, 7);
-    if (!maanden.has(sl)) maanden.set(sl, { maand: sl, sleutel: sl, dagen: 0, verbruik: 0, opwek: 0, eigen: 0, terug: 0, net: 0, eigenEuro: 0, terugWaarde: 0 });
+    if (!maanden.has(sl)) maanden.set(sl, { maand: sl, sleutel: sl, dagen: 0, verbruik: 0, opwek: 0, eigen: 0, terug: 0, net: 0, eigenEuro: 0, terugWaarde: 0, laad: 0, uit: 0, sluip: 0 });
     const m = maanden.get(sl); m.dagen++;
     const mnd = Number(r.datum.slice(5, 7));
     const s = seizoen.get(SEIZOENEN.find((x) => x.maanden.includes(mnd)).sleutel); s.dagen++;
     for (let h = 0; h < 24; h++) {
       const eigen = Math.min(verbruik[h], opwek[h]);
+      let terug = opwek[h] - eigen; let net = verbruik[h] - eigen;
+      let laad = 0; let uit = 0; let sluipNet = 0;
+      if (bat) { // fix-22
+        // sluipverbruik uit de batterij, of van het net als hij leeg is
+        const uitBat = Math.min(soc, bat.sluip); soc -= uitBat; sluipNet = bat.sluip - uitBat;
+        if (terug > 0) { laad = Math.min(terug, bat.kw, (bat.cap - soc) / bat.eta); soc += laad * bat.eta; terug -= laad; }
+        if (net > 0) { uit = Math.min(net, bat.kw, soc * bat.eta); soc -= uit / bat.eta; net -= uit; }
+        m.laad += laad; m.uit += uit; m.sluip += bat.sluip;
+        s.laad[h] += laad; s.uit[h] += uit;
+      }
       m.verbruik += verbruik[h]; m.opwek += opwek[h]; m.eigen += eigen;
-      m.terug += opwek[h] - eigen; m.net += verbruik[h] - eigen;
-      m.eigenEuro += eigen * prijs.prijs; m.terugWaarde += (opwek[h] - eigen) * prijs.prijs;
+      m.terug += terug; m.net += net + sluipNet;
+      // besparing t.o.v. alles van het net: (verbruik − wat je nog van het net haalt) × prijs
+      m.eigenEuro += (eigen + uit - sluipNet) * prijs.prijs; m.terugWaarde += terug * prijs.prijs;
       s.verbruik[h] += verbruik[h]; s.opwek[h] += opwek[h]; s.eigen[h] += eigen;
     }
   }
@@ -401,7 +449,7 @@ export function simuleerZon(dagen, z, { instraling = null, loc, t, kostInst }) {
   }));
   // Per jaar: per kalendermaand (jan-dec) opgeschaald naar een volle maand; ontbreken maanden, dan naar 12 maanden.
   // Zo telt een gat in de data (bijv. een meterwissel in de zomer) niet als een maand zonder verbruik.
-  const jaar = { verbruik: 0, opwek: 0, eigen: 0, terug: 0, net: 0, eigenEuro: 0, terugWaarde: 0 };
+  const jaar = { verbruik: 0, opwek: 0, eigen: 0, terug: 0, net: 0, eigenEuro: 0, terugWaarde: 0, laad: 0, uit: 0, sluip: 0 };
   const perMnd = new Map();
   for (const m of rijen) {
     const mm = m.maand.slice(5, 7);
@@ -423,12 +471,16 @@ export function simuleerZon(dagen, z, { instraling = null, loc, t, kostInst }) {
     const x = seizoen.get(s.sleutel);
     const gem = (a) => a.map((v) => (x.dagen ? v / x.dagen : 0));
     const verbruik = gem(x.verbruik); const opwek = gem(x.opwek); const eigen = gem(x.eigen);
+    const laad = gem(x.laad); const uit = gem(x.uit); // fix-22
     return {
       ...s, dagen: x.dagen,
-      uren: verbruik.map((v, h) => ({ sleutel: h, uur: h, verbruik: v, opwek: opwek[h], eigen: eigen[h], net: v - eigen[h], terug: opwek[h] - eigen[h] })),
+      uren: verbruik.map((v, h) => ({
+        sleutel: h, uur: h, verbruik: v, opwek: opwek[h], eigen: eigen[h], laad: laad[h], uit: uit[h],
+        net: Math.max(0, v - eigen[h] - uit[h]), terug: Math.max(0, opwek[h] - eigen[h] - laad[h]),
+      })),
     };
   });
-  const netto = z.investering;
+  const netto = z.investering + batterijKosten(z); // fix-22: batterij telt mee
   const lijn = terugverdienPunten(netto, besparing, z);
   // fix-21: verliezen als % van de opwek zonder verliezen (bij 25 °C)
   const pct = (a, b) => (a > 0 ? (100 * (a - b)) / a : 0);
@@ -439,8 +491,10 @@ export function simuleerZon(dagen, z, { instraling = null, loc, t, kostInst }) {
   return {
     rijen, jaar, seizoenen, kwp: p, verliezen, besparing, metSaldering, gemPrijs, netto,
     dagen: dagen.length, maandenTeller,
-    eigenPct: jaar.opwek > 0 ? (100 * jaar.eigen) / jaar.opwek : 0,
-    zelfPct: jaar.verbruik > 0 ? (100 * jaar.eigen) / jaar.verbruik : 0,
+    // fix-22: zelf gebruikt = niet teruggeleverd (direct of via de batterij); zelf opgewekt = direct + uit de batterij
+    eigenPct: jaar.opwek > 0 ? (100 * (jaar.opwek - jaar.terug)) / jaar.opwek : 0,
+    zelfPct: jaar.verbruik > 0 ? (100 * (jaar.eigen + jaar.uit)) / jaar.verbruik : 0,
+    cycli: bat && bat.cap > 0 ? jaar.uit / bat.cap : 0, // volle cycli per jaar
     specifiek: p > 0 ? jaar.opwek / p : 0,
     gemiddeldeDagen: Math.round(gemiddeldGebruikt), zonderContract, bestaandeTerug,
     terugverdientijd: lijn.tijd, levensduurSaldo: lijn.punten[lijn.punten.length - 1]?.saldo ?? 0, punten: lijn.punten,
@@ -450,13 +504,15 @@ export function simuleerZon(dagen, z, { instraling = null, loc, t, kostInst }) {
 /**
  * Cumulatief saldo per jaar, met degradatie van de panelen. Terugverdientijd geïnterpoleerd binnen het jaar.
  * fix-21: in elk jaar waarin de omvormer aan vervanging toe is (en de panelen nog langer meegaan) gaan de omvormerkosten eraf.
+ * fix-22: hetzelfde voor de batterij(en).
  */
 export function terugverdienPunten(netto, besparing, z, horizon = z.levensduur) {
   const punten = [{ jaar: 0, saldo: -netto }];
   let saldo = -netto; let tijd = netto <= 0 ? 0 : null;
   for (let j = 1; j <= horizon; j++) {
     const vervang = z.omvLevensduur && j % z.omvLevensduur === 0 && j < z.levensduur ? omvormerKosten(z) : 0;
-    const opbrengst = besparing * (1 - z.degradatie / 100) ** (j - 1) - z.onderhoud - vervang;
+    const batVervang = z.batAantal > 0 && z.batLevensduur && j % z.batLevensduur === 0 && j < horizon ? z.batAantal * z.batPrijs : 0;
+    const opbrengst = besparing * (1 - z.degradatie / 100) ** (j - 1) - z.onderhoud - vervang - batVervang;
     const vorig = saldo; saldo += opbrengst;
     if (tijd === null && saldo >= 0 && opbrengst > 0) tijd = j - 1 + (-vorig / opbrengst);
     punten.push({ jaar: j, saldo });
