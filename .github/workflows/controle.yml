@@ -1,3 +1,4 @@
+# fix-20: test van de P1-rekenregels met gesimuleerde metingen.
 # fix-15: tijdelijke controle van het EAN-codeboek weer verwijderd (geeft geen CORS-toestemming, dus niet vanuit de browser te gebruiken).
 # fix-13: tijdelijke diagnose van Open-Meteo weer verwijderd (einddatum na vandaag geeft een fout).
 # fix-12: controleert ook of de geocoder van Open-Meteo een postcode vindt (ter info).
@@ -23,6 +24,8 @@ jobs:
           node-version: 22
       - name: JavaScript-syntax
         run: for f in app/js/*.js; do node --check "$f"; done
+      - name: P1-rekenregels
+        run: node scripts/test_p1.mjs
       - name: Python-scripts
         run: python3 -m py_compile scripts/*.py
       - name: Gasprijsbron (ter info)

@@ -1,3 +1,5 @@
+// fix-20: P1-meter. De dongle schrijft standen naar gebruikers/{uid}/p1/{JJJJ-MM-DD} (zie p1.js);
+//         p1Dagen() haalt die op vanaf een datum. Alleen lezen: de app schrijft hier nooit.
 // fix-10: meerdere adressen. Het eerste adres ("hoofd") gebruikt de bestaande plek hieronder;
 //         elk ander adres staat onder gebruikers/{uid}/adressen/{adresId} met dezelfde indeling.
 //         De adreslijst staat in gebruikers/{uid}/instellingen/adressen { lijst: [{id, naam}] }.
@@ -134,5 +136,15 @@ export class FirebaseOpslag {
     }
     batch.delete(sdk.doc(db, ...this.basis()));
     await batch.commit();
+  }
+
+  /** fix-20: P1-dagdocumenten vanaf (en met) een datum, t/m optioneel een einddatum. Geeft [{dag, kwartieren}]. */
+  async p1Dagen(vanaf, tot = null) {
+    const delen = [sdk.where(sdk.documentId(), '>=', String(vanaf))];
+    if (tot) delen.push(sdk.where(sdk.documentId(), '<=', String(tot)));
+    const docs = await sdk.getDocs(sdk.query(sdk.collection(db, 'gebruikers', this.uid, 'p1'), ...delen));
+    const uit = [];
+    docs.forEach((d) => { uit.push({ dag: d.id, kwartieren: d.data().kwartieren }); });
+    return uit;
   }
 }

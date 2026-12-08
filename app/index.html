@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- fix-20: blok P1-meter onder Gegevens (status, bijwerken, verbruik per uur van een dag). -->
 <!-- fix-1: eerste versie van de MijnEnergie-webapp (tabblad Verbruik + Gegevens). -->
 <!-- fix-15: contracten per periode, netbeheer per netbeheerder en jaar. -->
 <!-- fix-14: tabblad Kosten: kosten per maand naar onderdeel, met vergelijking met een vast tarief. -->
@@ -607,6 +608,23 @@
         <span class="muted" id="temp-status"></span>
       </div>
       <p class="melding" id="melding-import" role="status" aria-live="polite"></p>
+    </div>
+
+    <!-- fix-20: P1-meter. Alleen zichtbaar als je met Firebase bent ingelogd (de dongle schrijft naar jouw Firestore). -->
+    <div class="card" id="p1-kaart" hidden>
+      <h2>P1-meter</h2>
+      <p class="muted">Een P1-lezer in de meterkast (SlimmeLezer Mini met MijnEnergie-firmware) zet elk kwartier je meterstanden in je cloudopslag. De app maakt daar verbruik per dag en per uur van en vult ontbrekende dagen bij Gas en Stroom aan. Dagen die al uit een import komen blijven zoals ze zijn. Instellen: zie <a href="help.html#p1">Help</a>.</p>
+      <dl class="status" id="p1-status"></dl>
+      <div class="bar">
+        <button type="button" class="knop primair" id="knop-p1">Bijwerken uit P1-meter</button>
+      </div>
+      <p class="melding" id="melding-p1" role="status" aria-live="polite"></p>
+      <h3 class="sub">Per uur</h3>
+      <div class="bar">
+        <label class="fld-inline">Dag <input type="date" id="in-p1-dag"></label>
+      </div>
+      <div class="chart" id="grafiek-p1-stroom"></div>
+      <div class="chart" id="grafiek-p1-gas"></div>
     </div>
 
     <div class="card">

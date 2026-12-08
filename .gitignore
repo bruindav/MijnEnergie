@@ -11,3 +11,7 @@ __pycache__/
 
 # fix-9: wordt bij publicatie opgehaald, niet in de repo
 app/data/dagprijzen.json
+
+# fix-20: geheimen van de P1-dongle (wifi, UID, sleutel) en ESPHome-bouwmap
+esphome/secrets.yaml
+esphome/.esphome/

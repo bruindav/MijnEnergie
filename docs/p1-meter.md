@@ -1,0 +1,51 @@
+<!-- fix-20: P1-meter koppelen (SlimmeLezer Mini schrijft rechtstreeks naar Firestore). -->
+# P1-meter koppelen
+
+Een **SlimmeLezer Mini** (ESP32-C3, ca. €27) in de P1-poort van de slimme meter leest elke seconde de meter uit en schrijft **elk kwartier de meterstanden** rechtstreeks naar je eigen Firestore. Er is geen server, laptop, Home Assistant of abonnement nodig. De app rekent de standen om naar verbruik per uur en per dag.
+
+```
+slimme meter --P1--> SlimmeLezer Mini --wifi/HTTPS--> Firestore gebruikers/{uid}/p1/{dag} <-- app (na inloggen)
+```
+
+Ontwerp en afwegingen: zie het ontwerpdocument "MijnEnergie – Ontwerp P1-meter koppeling" (8 december 2026).
+
+## Wat je nodig hebt
+- SlimmeLezer Mini (https://www.zuidwijk.com/product/slimmelezer-mini/). Op een DSMR 5-meter krijgt hij stroom uit de P1-poort.
+- Zit er al een apparaat in de P1-poort (bijvoorbeeld een Chargee Sparky van easyEnergy), dan sluit je de Mini aan op de P1-doorvoer van dat apparaat of gebruik je een P1-splitter. Krijgt de Mini via de doorvoer te weinig stroom, gebruik dan een USB-C-voeding.
+- Een computer met Chrome of Edge en een USB-C-datakabel, eenmalig om de firmware te zetten.
+
+## 1. Geheime sleutel en Firestore-regels
+1. Maak een lange willekeurige sleutel (minstens 32 letters en cijfers), bijvoorbeeld met een wachtwoordgenerator.
+2. Open `firebase/firestore.rules`, vervang `EIGENAAR_UID` (twee keer) door je gebruikers-ID en `P1_SLEUTEL` door de sleutel. Plak het resultaat in de Firebase-console bij **Firestore → Regels** en publiceer.
+3. Zet de sleutel en je UID **niet** in de repo.
+
+## 2. Firmware op de Mini zetten
+1. Installeer ESPHome (`pip install esphome`) of gebruik ESPHome Device Builder.
+2. Kopieer `esphome/secrets.voorbeeld.yaml` naar `esphome/secrets.yaml` (staat in `.gitignore`) en vul wifi, UID, API-sleutel (uit `app/js/firebase-config.js`) en de P1-sleutel in.
+3. Sluit de Mini met USB-C aan en voer uit: `esphome run esphome/mijnenergie-p1.yaml`. Latere updates gaan via wifi.
+4. Steek de Mini in de P1-poort. In het logboek (`esphome logs esphome/mijnenergie-p1.yaml`) zie je elk kwartier "Kwartier … opgeslagen".
+
+De oorspronkelijke firmware van de fabrikant (voor Home Assistant) is altijd terug te zetten via https://www.zuidwijk.com/esphome/.
+
+## 3. In de app
+Log in met Google en open **Gegevens → P1-meter**. Bij elke keer inloggen vult de app nieuwe volledige dagen automatisch aan; de knop **Bijwerken uit P1-meter** doet dat direct. Onder **Per uur** zie je stroom (van het net en teruggeleverd) en gas per uur voor een gekozen dag, ook voor vandaag.
+
+## Gegevens in Firestore
+`gebruikers/{uid}/p1/{JJJJ-MM-DD}`:
+```json
+{ "sleutel": "…", "kwartieren": { "q0915": { "t1": 5123.456, "t2": 6234.5, "r1": 100.0, "r2": 200.1, "gas": 1500.123 } } }
+```
+- `t1`/`t2`: afname tarief 1 (dal) en 2 (normaal), kWh-stand. `r1`/`r2`: teruglevering, kWh-stand. `gas`: m³-stand.
+- Eén document per dag, één veld per kwartier (lokale tijd): ca. 96 schrijfacties per dag, ruim binnen de gratis limiet van Firebase.
+- Standen in plaats van verschillen: een gemist kwartier kost alleen detail, geen verbruik.
+- De dongle mag alleen aanmaken en aanvullen in `p1`, met de juiste sleutel. Lezen en wissen kan alleen de eigenaar.
+
+## Testen zonder dongle
+- Rekenregels: `node scripts/test_p1.mjs` (gesimuleerde kwartierstanden, gemiste metingen, meterwissel, zomertijd).
+- Firestore-regels en het verzoek van de dongle: zie de kop van `scripts/test_p1_regels.mjs` (Firestore-emulator, Java nodig).
+- De ESPHome-configuratie is gecontroleerd met `esphome config` (versie 2026.11.2). Compileren en het echte schrijven naar Firestore zijn pas met de Mini te testen.
+
+## Beperkingen
+- Geen internet: dat kwartier gaat verloren (de standen erna kloppen weer).
+- Bij de overgang naar wintertijd worden de kwartieren van 02:00-03:00 één keer overschreven.
+- P1-gegevens horen bij het eerste adres.
