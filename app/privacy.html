@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<!-- fix-19: disclaimer en privacyverklaring van MijnEnergie. -->
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'none'; style-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <title>Disclaimer en privacy – MijnEnergie</title>
+  <link rel="icon" href="icons/icoon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="theme-color" content="#1b64be">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div class="app doc">
+  <header class="kop">
+    <a class="terug" href="./">← Terug naar MijnEnergie</a>
+    <h1><img class="logo" src="icons/icoon.svg" alt="" width="32" height="32">Disclaimer en privacy</h1>
+    <p class="lead">Kort gezegd: je energiegegevens blijven op je eigen apparaat. Er is geen account nodig, er zijn geen cookies en er wordt niets gevolgd. De berekeningen zijn schattingen, geen advies.</p>
+    <p class="muted">Bijgewerkt: december 2026</p>
+  </header>
+
+  <nav class="card inhoud" aria-label="Inhoud">
+    <h2>Inhoud</h2>
+    <ol>
+      <li><a href="#privacy">Privacy</a></li>
+      <li><a href="#diensten">Diensten van anderen</a></li>
+      <li><a href="#wissen">Je gegevens wissen</a></li>
+      <li><a href="#disclaimer">Disclaimer</a></li>
+      <li><a href="#contact">Contact</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="privacy">
+    <h2>Privacy</h2>
+    <h3 class="sub">Je gegevens blijven in je eigen browser</h3>
+    <p>Alles wat je in MijnEnergie zet, bewaart de app in een database in je eigen browser (IndexedDB), op je eigen apparaat. Het gaat niet naar een server en de maker van de app kan het niet zien. Het gaat om:</p>
+    <ul>
+      <li>je verbruik per dag (gas en stroom), met de kosten als die in je bestanden staan;</li>
+      <li>je adressen: de naam die je zelf kiest en de plaats voor het weer;</li>
+      <li>je contracten, netbeheerkosten en tarieven;</li>
+      <li>je instellingen, zoals het gekozen adres en de instellingen van de simulaties (in de lokale opslag van je browser).</li>
+    </ul>
+    <p>De bestanden die je inlaadt, worden in je browser gelezen. Ze worden nergens heen gestuurd. Een backup die je downloadt, is een bestand op je eigen apparaat; jij bepaalt waar het blijft.</p>
+
+    <h3 class="sub">Geen account, geen cookies, geen tracking</h3>
+    <p>Je hebt geen account nodig. MijnEnergie gebruikt geen cookies, geen statistieken (analytics), geen advertenties en geen andere vorm van volgen.</p>
+
+    <h3 class="sub">Inloggen is alleen voor de eigenaar</h3>
+    <p>De knop <b>Inloggen met Google</b> is bedoeld voor de eigenaar van deze app, die de eigen gegevens in een eigen Firebase-database (van Google) bewaart. Die database is zo ingesteld dat alleen de eigenaar erin kan lezen en schrijven. Log je als iemand anders in, dan krijg je daar geen toegang en worden je gegevens er ook niet in bewaard. Het inloggen zelf verloopt via Google; daarvoor geldt het <a href="https://policies.google.com/privacy?hl=nl" target="_blank" rel="noopener">privacybeleid van Google</a>.</p>
+  </section>
+
+  <section class="card" id="diensten">
+    <h2>Diensten van anderen</h2>
+    <p>Voor een paar dingen gebruikt de app openbare bronnen. Daarbij gaat geen verbruik of andere persoonlijke informatie mee.</p>
+    <dl>
+      <dt>Weer en zoninstraling: Open-Meteo</dt>
+      <dd>Voor de temperatuur per dag en de zoninstraling vraagt je browser gegevens op bij <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a>. Als je een plaats of postcode opzoekt, gaat alleen die zoekterm mee. Daarna stuurt de app alleen coördinaten, afgerond op ongeveer een kilometer, zodat ze niet naar een huis te herleiden zijn. Zoals elke website ziet Open-Meteo daarbij wel je IP-adres.</dd>
+      <dt>Gasprijs: EnergyZero en easyEnergy</dt>
+      <dd>De actuele dynamische gasprijs wordt één keer per dag opgehaald door de publicatieserver en als bestand bij de app gezet. Je browser maakt zelf geen verbinding met deze leveranciers.</dd>
+      <dt>Tarieven: CBS en Belastingdienst</dt>
+      <dd>De gemiddelde vaste tarieven (CBS), de energiebelasting en de netbeheerkosten staan als bestand in de app zelf.</dd>
+      <dt>Hosting: GitHub Pages</dt>
+      <dd>De app staat op GitHub Pages. Zoals elke webhost houdt GitHub technische gegevens bij, zoals je IP-adres, om de site te kunnen leveren en te beveiligen. Zie de <a href="https://docs.github.com/nl/site-policy/privacy-policies/github-general-privacy-statement" target="_blank" rel="noopener">privacyverklaring van GitHub</a>.</dd>
+    </dl>
+    <p>De app staat alleen verbindingen met deze diensten toe; andere adressen blokkeert de browser.</p>
+  </section>
+
+  <section class="card" id="wissen">
+    <h2>Je gegevens wissen</h2>
+    <p>Kies <b>Gegevens → Gegevens van dit adres wissen</b>, of wis in je browser de sitegegevens van <i>bruindav.github.io</i>. Dan is alles weg; maak eerst een backup als je de gegevens wilt houden.</p>
+  </section>
+
+  <section class="card" id="disclaimer">
+    <h2>Disclaimer</h2>
+    <ul>
+      <li>MijnEnergie is een persoonlijk hulpmiddel zonder commercieel doel, gemaakt door digidave. Je gebruikt het op eigen risico.</li>
+      <li>Kosten, prijzen, besparingen, terugverdientijden en de opbrengst van zonnepanelen zijn <b>schattingen</b>. Ze hangen af van je bestanden, van de bedragen die je invult en van aannames in de app. Ze zijn geen financieel advies en geen offerte. Vraag voor een warmtepomp, zonnepanelen of een contract altijd een offerte en advies van een vakman of je leverancier.</li>
+      <li>Prijzen, tarieven, belastingen, weergegevens en subsidies komen uit openbare bronnen. Die kunnen onvolledig, verouderd of fout zijn, of tijdelijk niet beschikbaar. Je eigen nota of jaarafrekening is altijd leidend.</li>
+      <li>De maker is niet aansprakelijk voor schade door het gebruik van de app of door beslissingen op basis van de uitkomsten, en ook niet voor verlies van gegevens. Maak daarom zelf regelmatig een backup.</li>
+      <li>Links naar andere websites zijn alleen ter informatie; voor hun inhoud is de maker niet verantwoordelijk.</li>
+    </ul>
+  </section>
+
+  <section class="card" id="contact">
+    <h2>Contact</h2>
+    <p>Een vraag over je privacy, een fout gevonden of een idee? Geef een reactie bij MijnEnergie in het <a href="https://bruindav.github.io/DigidaveStore/" target="_blank" rel="noopener">DigidaveStore-overzicht</a>. Hoe de app werkt, lees je in de <a href="help.html">Help</a>.</p>
+  </section>
+
+  <footer class="voet muted">MijnEnergie · <a href="./">App</a> · <a href="help.html">Help</a> · <span>__FIX__</span> · versie <span>__VERSIE__</span></footer>
+</div>
+</body>
+</html>

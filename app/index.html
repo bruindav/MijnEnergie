@@ -8,6 +8,7 @@
 <!-- fix-8: app-icoon (favicon, beginscherm) en webmanifest. -->
 <!-- fix-6: keuze gas/stroom in het tabblad Verbruik; teksten met data-label volgen de gekozen drager. -->
 <!-- fix-5: jaarkeuze bij de kerncijfers. -->
+<!-- fix-19: links naar Help en Disclaimer en privacy (bovenin en in de voettekst). -->
 <!-- fix-18: kosten per maand bij de warmtepomp gesplitst in gas en stroom. -->
 <!-- fix-18: Simulatie heeft twee onderdelen: hybride warmtepomp en zonnepanelen (opwek per uur naast eigen verbruik). -->
 <!-- fix-17: tabblad Simulatie (hybride warmtepomp: kosten en terugverdientijd); warm water/koken en stroomprijs instelbaar. -->
@@ -36,7 +37,10 @@
 <body>
 <div class="app">
   <header class="kop">
-    <h1><img class="logo" src="icons/icoon.svg" alt="" width="32" height="32">MijnEnergie</h1>
+    <div class="kop-regel">
+      <h1><img class="logo" src="icons/icoon.svg" alt="" width="32" height="32">MijnEnergie</h1>
+      <a class="kop-help" href="help.html">Help</a>
+    </div>
     <p class="lead" id="samenvatting">Houd je energieverbruik bij en vergelijk het met andere periodes en het weer.</p>
     <p class="muted" id="dekking"></p>
     <div class="bar adresbalk" id="adres-balk" hidden>
@@ -623,7 +627,7 @@
     </div>
   </section>
 
-  <footer class="voet muted">MijnEnergie · <span id="fix">__FIX__</span> · versie <span id="versie">__VERSIE__</span></footer>
+  <footer class="voet muted">MijnEnergie · <a href="help.html">Help</a> · <a href="privacy.html">Disclaimer en privacy</a> · <span id="fix">__FIX__</span> · versie <span id="versie">__VERSIE__</span></footer>
 </div>
 </body>
 </html>

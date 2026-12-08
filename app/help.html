@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<!-- fix-19: helppagina van MijnEnergie (los te openen, ook vanuit het DigidaveStore-overzicht). -->
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'none'; style-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
+  <title>Help – MijnEnergie</title>
+  <link rel="icon" href="icons/icoon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <meta name="theme-color" content="#1b64be">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<div class="app doc">
+  <header class="kop">
+    <a class="terug" href="./">← Terug naar MijnEnergie</a>
+    <h1><img class="logo" src="icons/icoon.svg" alt="" width="32" height="32">Help</h1>
+    <p class="lead">MijnEnergie houdt je gas- en stroomverbruik bij en zet het naast andere jaren, het weer en de energieprijzen. Zo zie je of je echt minder verbruikt en wat een ander contract, een warmtepomp of zonnepanelen hadden opgeleverd.</p>
+  </header>
+
+  <nav class="card inhoud" aria-label="Inhoud">
+    <h2>Inhoud</h2>
+    <ol>
+      <li><a href="#beginnen">Snel beginnen</a></li>
+      <li><a href="#bestanden">Welke bestanden kun je inladen?</a></li>
+      <li><a href="#adressen">Adressen</a></li>
+      <li><a href="#verbruik">Verbruik</a></li>
+      <li><a href="#kosten">Kosten</a></li>
+      <li><a href="#gasprijs">Gasprijs</a></li>
+      <li><a href="#simulatie">Simulatie</a></li>
+      <li><a href="#opslag">Opslag en backup</a></li>
+      <li><a href="#vragen">Vragen en problemen</a></li>
+    </ol>
+  </nav>
+
+  <section class="card" id="beginnen">
+    <h2>Snel beginnen</h2>
+    <ol>
+      <li>Open <a href="./">MijnEnergie</a>. Je hoeft niets te installeren en geen account te maken.</li>
+      <li>Wil je eerst rondkijken? Kies <b>Voorbeelddata bekijken</b>. Je ziet dan een paar jaar gasverbruik van een voorbeeldhuishouden.</li>
+      <li>Voor je eigen verbruik ga je naar <b>Gegevens → Bestanden kiezen</b> en selecteer je de exports van je energieleverancier of netbeheerder. Je kunt meerdere bestanden tegelijk kiezen.</li>
+      <li>Vul bij <b>Adressen</b> een plaats of postcode in. Dan haalt de app de temperatuur per dag voor jouw omgeving op; anders gebruikt hij De Bilt.</li>
+      <li>Wil je ook kosten zien? Leg in <b>Kosten → Contracten en vaste kosten</b> vast welk contract je in welke periode had.</li>
+    </ol>
+    <p class="doc-tip">Tip: op je telefoon kun je MijnEnergie via het menu van je browser <b>toevoegen aan je beginscherm</b>. Hij opent dan als een gewone app.</p>
+  </section>
+
+  <section class="card" id="bestanden">
+    <h2>Welke bestanden kun je inladen?</h2>
+    <p>De app herkent zelf wat voor bestand het is. Dit kan:</p>
+    <ul>
+      <li><b>Uurwaarden</b> uit de export van je leverancier (Excel .xlsx of CSV), bijvoorbeeld bij een dynamisch contract. De app telt de uren op per dag en splitst dag (7 tot 23 uur) en nacht.</li>
+      <li><b>Dagwaarden</b> met één regel per dag.</li>
+      <li><b>Meterstanden</b> van gas en stroom (normaal, dal en teruglevering). Meerdere jaren kun je in één keer kiezen.</li>
+      <li>De <b>dag-CSV van MijnEnergie</b> zelf.</li>
+    </ul>
+    <p>Je vindt deze exports meestal in de online omgeving of app van je leverancier, onder iets als <i>Verbruik</i> of <i>Downloaden</i>. Nieuwe dagen worden toegevoegd aan wat er al staat. Een dag die er al is, wordt bijgewerkt. Vink <b>Bestaande gegevens vervangen</b> aan als je opnieuw wilt beginnen.</p>
+    <p>Stap je over naar een andere leverancier? Laad dan ook de exports van je oude leverancier in, zodat je geschiedenis bewaard blijft.</p>
+  </section>
+
+  <section class="card" id="adressen">
+    <h2>Adressen</h2>
+    <p>Ben je verhuisd of beheer je ook het verbruik van een ander huis? Onder <b>Gegevens → Adressen</b> voeg je een adres toe. Elk adres heeft eigen verbruik, eigen contracten en een eigen plaats voor het weer. Bovenin de app kies je welk adres je bekijkt. Inladen, backup en wissen gelden steeds voor het gekozen adres.</p>
+    <p>De naam van een adres is alleen voor jezelf, bijvoorbeeld <i>Dorpsstraat 1</i> of <i>Vakantiehuis</i>.</p>
+  </section>
+
+  <section class="card" id="verbruik">
+    <h2>Verbruik</h2>
+    <p>Bovenaan kies je <b>Gas</b> of <b>Stroom</b>. Daaronder:</p>
+    <dl>
+      <dt>Kerncijfers</dt><dd>Verbruik, kosten en graaddagen van het gekozen jaar, vergeleken met dezelfde periode een jaar eerder.</dd>
+      <dt>Verbruik en temperatuur per periode</dt><dd>Per dag, week, maand of jaar, met de gemiddelde buitentemperatuur ernaast.</dd>
+      <dt>Zelfde maand, verschillende jaren</dt><dd>Elke lijn is een jaar. Kies <b>m³ per graaddag</b> om het weer weg te rekenen: dan zie je of je echt zuiniger stookte.</dd>
+      <dt>Eén maand naast elkaar</dt><dd>Kies een maand en zie die maand voor elk jaar in een tabel, met het verschil met het jaar ervoor.</dd>
+      <dt>Per jaar</dt><dd>Het verbruik, de kosten en de temperaturen per jaar in een tabel.</dd>
+      <dt>Hoe kouder, hoe meer gas</dt><dd>Elke stip is een dag: temperatuur tegen verbruik. Met <b>graaddagen</b> corrigeert de app voor een koude of zachte winter, zodat je eerlijk kunt vergelijken of je zuiniger bent gaan stoken. Bij die grafiek staat uitgelegd hoe graaddagen werken.</dd>
+    </dl>
+  </section>
+
+  <section class="card" id="kosten">
+    <h2>Kosten</h2>
+    <p>De kosten per maand, opgesplitst in verbruik, opslag van de leverancier, energiebelasting, vaste leveringskosten, netbeheer, vermindering energiebelasting en btw. Daarnaast zie je wat je met een vast tarief had betaald en het verschil.</p>
+    <p>Daarvoor legt de app per periode vast welk <b>contract</b> je had: dynamisch, of vast of variabel, met de bedragen zoals ze op je contract staan (incl. of excl. btw). <b>Netbeheerkosten</b> hangen af van je regio en komen uit een tabel per netbeheerder; je kunt een eigen bedrag invullen. Energiebelasting en de vermindering per jaar zitten al in de app.</p>
+  </section>
+
+  <section class="card" id="gasprijs">
+    <h2>Gasprijs</h2>
+    <p><b>Actuele gasprijs</b>: de dynamische gasprijs van vandaag en de afgelopen weken. Die wordt elke ochtend vroeg bijgewerkt, na de start van de gasdag om 6:00 uur.</p>
+    <p>Daaronder zie je, als je uurdata met kosten hebt ingeladen, wat je gemiddeld per m³ betaalde, per dag, maand of jaar, en hoeveel je hebt gewonnen of verloren ten opzichte van een vast contract.</p>
+    <ul>
+      <li><b>Leveringstarief</b> of <b>totaalprijs</b>: zonder of met energiebelasting. Alle bedragen zijn incl. btw.</li>
+      <li><b>Vergelijk met</b>: het CBS-gemiddelde vaste leveringstarief van die maand, of je eigen vaste tarief.</li>
+      <li><b>Opslag</b>: wat je leverancier per m³ bovenop de marktprijs rekent.</li>
+    </ul>
+  </section>
+
+  <section class="card" id="simulatie">
+    <h2>Simulatie</h2>
+    <p>Wat had het je opgeleverd? De app rekent met je eigen verbruik en je contracten uit Kosten.</p>
+    <dl>
+      <dt>Hybride warmtepomp</dt><dd>Hoeveel gas had een warmtepomp vervangen, hoeveel extra stroom kost dat, en na hoeveel jaar verdien je de aanschaf terug (met ISDE-subsidie en onderhoud). Gas voor warm water en koken blijft de ketel leveren. Je kunt meerdere types naast elkaar zetten. Hiervoor heb je gasverbruik per dag nodig.</dd>
+      <dt>Zonnepanelen</dt><dd>De app legt per uur de opwek van je panelen naast je stroomverbruik. Wat je op dat uur zelf gebruikt, hoef je niet in te kopen; de rest lever je terug. De opwek komt uit gemeten zoninstraling op jouw plaats. Vanaf 2027 stopt de salderingsregeling; de app rekent dan met de terugleververgoeding en terugleverkosten die je invult. Hiervoor heb je stroomverbruik per dag nodig.</dd>
+    </dl>
+    <p class="doc-tip">Een simulatie is een schatting. Gebruik hem om te verkennen, en vraag voor een aankoop altijd een offerte en advies.</p>
+  </section>
+
+  <section class="card" id="opslag">
+    <h2>Opslag en backup</h2>
+    <p>Je gegevens staan in een database in je <b>eigen browser</b>, op je eigen apparaat. Ze gaan niet naar een server. Dat betekent ook:</p>
+    <ul>
+      <li>Op een ander apparaat of in een andere browser zie je ze niet vanzelf.</li>
+      <li>Wis je de browsergegevens (geschiedenis, cookies en sitegegevens), dan ben je ze kwijt.</li>
+    </ul>
+    <p>Maak daarom af en toe een backup via <b>Gegevens → Backup downloaden</b>. Met <b>Backup terugzetten</b> zet je hem terug, ook op een ander apparaat.</p>
+    <p>De knop <b>Inloggen met Google</b> is alleen voor de eigenaar van deze app, die de eigen gegevens in een eigen cloudopslag bewaart. Andere accounts krijgen daar geen toegang toe. Zie ook <a href="privacy.html">Disclaimer en privacy</a>.</p>
+  </section>
+
+  <section class="card" id="vragen">
+    <h2>Vragen en problemen</h2>
+    <dl>
+      <dt>Er staan geen temperaturen bij mijn verbruik</dt><dd>Vul bij je adres een plaats of postcode in en kies <b>Gegevens → Temperaturen opnieuw ophalen</b>. De temperatuur van gisteren en vandaag is soms nog niet beschikbaar.</dd>
+      <dt>Mijn bestand wordt niet herkend</dt><dd>Controleer of het een .xlsx- of .csv-bestand is met een datum (en eventueel tijd) per regel. Lukt het niet, laat dan weten van welke leverancier het bestand komt.</dd>
+      <dt>Ik zie geen kosten</dt><dd>Leg eerst een contract vast onder <b>Kosten → Contracten</b>. Bij Gasprijs zijn uurdata met marktprijs nodig; meterstanden hebben geen kosten.</dd>
+      <dt>Welke versie heb ik?</dt><dd>Onderaan elke pagina staat het fixnummer en de versie. Zie je een oude versie, vernieuw dan de pagina.</dd>
+    </dl>
+    <p>Een vraag, idee of fout? Geef een reactie bij MijnEnergie in het <a href="https://bruindav.github.io/DigidaveStore/" target="_blank" rel="noopener">DigidaveStore-overzicht</a>.</p>
+  </section>
+
+  <footer class="voet muted">MijnEnergie · <a href="./">App</a> · <a href="privacy.html">Disclaimer en privacy</a> · <span>__FIX__</span> · versie <span>__VERSIE__</span></footer>
+</div>
+</body>
+</html>

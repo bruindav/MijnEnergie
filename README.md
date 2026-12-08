@@ -1,4 +1,4 @@
-<!-- fix-1, bijgewerkt in fix-2, fix-3 en fix-9 (publieke tarieven nu in app/data/publiek) -->
+<!-- fix-1, bijgewerkt in fix-2, fix-3, fix-9 (publieke tarieven nu in app/data/publiek) en fix-19 (Help en Disclaimer en privacy) -->
 # MijnEnergie
 
 Houd je energieverbruik bij en maak het inzichtelijk: per dag, week, maand en jaar, vergeleken met andere jaren en met het weer. Later ook prijzen (vast tegenover dynamisch) en stroom via de P1-meter.
@@ -6,6 +6,8 @@ Houd je energieverbruik bij en maak het inzichtelijk: per dag, week, maand en ja
 ## Gebruiken
 
 De app staat online op **https://bruindav.github.io/MijnEnergie/** (GitHub Pages, bijgewerkt bij elke merge naar `main`). Je hoeft niets te installeren of te starten.
+
+Uitleg staat op de [Help-pagina](https://bruindav.github.io/MijnEnergie/help.html); zie ook [Disclaimer en privacy](https://bruindav.github.io/MijnEnergie/privacy.html).
 
 Kies **Gegevens → Bestanden kiezen** en selecteer de exports van je leverancier (Excel .xlsx of CSV, meerdere tegelijk). Je kunt ook eerst **Voorbeelddata laden**.
 
