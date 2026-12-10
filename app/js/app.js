@@ -1,3 +1,4 @@
+// fix-26: Offerte toetsen: rijen Minder gaskosten / Extra stroomkosten met uitleg (i); offertekolom uit de prijzen in de offerte.
 // fix-25: weersafhankelijke aanvoer (stooklijn) in de warmtepompsimulatie; COP per dag uit de buitentemperatuur.
 // fix-24: aanvoertemperatuur in de warmtepompsimulatie (SCOP uit aanvoertemperatuur), uitleg en types.
 // fix-23: Simulatie, hybride warmtepomp: kaart Offerte toetsen (offertecijfers naast eigen verbruik en prijzen).
@@ -34,7 +35,7 @@ import {
   NETBEHEERDERS, contractenVan, schoonContract, overlap, sorteerContracten, laadNetbeheer, laadLeveranciers, netbeheerPerMaand, MAX_CONTRACTEN, // fix-15
 } from './kosten.js';
 import { schoneSimulatie, referentiePeriodes, simuleer, terugverdienLijn, schoonType, schoneTypes, TYPE_VELDEN, MAX_TYPES,
-  schoneOfferte, offerteIngevuld, maxDekking, toetsOfferte, effectieveScop, T_REF } from './simulatie.js'; // fix-17, fix-23, fix-24, fix-25
+  schoneOfferte, offerteIngevuld, maxDekking, toetsOfferte, effectieveScop, T_REF, offerteEuros } from './simulatie.js'; // fix-17, fix-23, fix-24, fix-25
 import {
   RICHTINGEN, PROFIELEN, schoneZon, kwp, schoneVariant, schoneVarianten, VARIANT_VELDEN, MAX_VARIANTEN,
   haalInstraling, zonPeriodes, stroomInPeriode, simuleerZon, SEIZOENEN,
@@ -1491,14 +1492,26 @@ function tekenOfferte(reken, resNu, gas, periode) {
   const tvt = (r) => (r.terugverdientijd === null ? 'niet terug' : r.terugverdientijd > 50 ? 'meer dan 50 jaar' : `${fmt.jaren(r.terugverdientijd)} jaar`); // fix-24: geen absurde getallen
   const nvt = { tekst: 'niet genoemd', klasse: 'niet' };
   const tbody = $('tabel-offerte').querySelector('tbody'); tbody.replaceChildren();
-  const rij = (label, claim, a, b) => {
-    const tr = el('tr'); cel(tr, label);
+  let infoNr = 0;
+  const rij = (label, claim, a, b, uitleg) => {
+    const tr = el('tr'); const td = el('td', label); tr.append(td);
     for (const [v, k] of [[claim], [a], [b, 'totaal']]) {
       if (v && typeof v === 'object') cel(tr, v.tekst, [v.klasse, k].filter(Boolean).join(' '));
       else cel(tr, v ?? '—', k);
     }
     tbody.append(tr);
+    if (uitleg) { // fix-26: info-knop; de uitleg klapt open in een rij eronder
+      const id = `offerte-info-${++infoNr}`;
+      const knop = el('button', 'i', 'info-knop'); knop.type = 'button';
+      knop.setAttribute('aria-expanded', 'false'); knop.setAttribute('aria-controls', id); knop.setAttribute('aria-label', `Uitleg ${label}`);
+      const ir = el('tr', null, 'info-rij'); ir.id = id; ir.hidden = true;
+      const it = el('td', uitleg, 'info-tekst'); it.colSpan = 4; ir.append(it);
+      knop.addEventListener('click', () => { const open = ir.hidden; ir.hidden = !open; knop.setAttribute('aria-expanded', String(open)); });
+      td.append(knop); tbody.append(ir);
+    }
   };
+  const oe = offerteEuros(o, simStaat.inst.rendement); // fix-26
+  const nietIn = (wat) => ({ tekst: `geen ${wat} in offerte`, klasse: 'niet' });
   const pctStook = (m3) => (resNu.stookM3 > 0 ? ` (${Math.round(100 * m3 / resNu.stookM3)}%)` : '');
   const m3Min = (r) => r.jaar.m3Nu - r.jaar.m3Nieuw;
   rij('Gasverbruik nu (m³)', o.gasNu === null ? nvt : fmt.m3Heel(o.gasNu), A ? fmt.m3Heel(A.jaar.m3Nu) : '—', fmt.m3Heel(B.jaar.m3Nu));
@@ -1506,10 +1519,13 @@ function tekenOfferte(reken, resNu, gas, periode) {
     A ? `${fmt.m3Heel(m3Min(A))}${pctStook(m3Min(A))}` : '—', `${fmt.m3Heel(m3Min(B))}${pctStook(m3Min(B))}`);
   rij('Extra stroom (kWh)', o.kwhClaim !== null ? fmt.m3Heel(o.kwhClaim) : o.scopClaim !== null ? `SCOP ${fmt.jaren(o.scopClaim)}` : nvt,
     A ? fmt.m3Heel(A.jaar.extraKwh) : '—', fmt.m3Heel(B.jaar.extraKwh));
-  rij('Gas goedkoper', null, A ? eu(A.jaar.gasNu - A.jaar.gasNieuw) : '—', eu(B.jaar.gasNu - B.jaar.gasNieuw));
-  rij('Stroom duurder', null, A ? eu(A.jaar.extraStroom) : '—', eu(B.jaar.extraStroom));
-  rij('Onderhoud', o.onderhoud === null ? nvt : eu(o.onderhoud), A ? eu(A.jaarBesparing - A.perJaar) : '—', eu(B.jaarBesparing - B.perJaar));
-  rij('Besparing per jaar (na stroom en onderhoud)', o.euroClaim === null ? nvt : eu(o.euroClaim), A ? eu(A.perJaar) : '—', eu(B.perJaar));
+  rij('Minder gaskosten (€)', oe.gasEuro !== null ? eu(oe.gasEuro) : nietIn('gasprijs'), A ? eu(A.jaar.gasNu - A.jaar.gasNieuw) : '—', eu(B.jaar.gasNu - B.jaar.gasNieuw),
+    'Wat je per jaar minder aan gas betaalt omdat de warmtepomp een deel van de verwarming overneemt: de bespaarde m³ × de prijs per m³ (leveringsprijs, energiebelasting en btw). De vaste kosten en netbeheer voor gas blijven, want de ketel blijft. In de offertekolom alleen als je de gasprijs uit de offerte invult.');
+  rij('Extra stroomkosten (€)', oe.stroomEuro !== null ? eu(oe.stroomEuro) : nietIn(oe.kwh === null ? 'stroomverbruik' : 'stroomprijs'), A ? eu(A.jaar.extraStroom) : '—', eu(B.jaar.extraStroom),
+    'Wat de warmtepomp per jaar aan stroom kost: de extra kWh × de prijs per kWh (alles inbegrepen). Dit gaat van de lagere gaskosten af. In de offertekolom alleen als de offerte het stroomverbruik (of de SCOP) en de stroomprijs noemt.');
+  rij('Onderhoud (€)', o.onderhoud === null ? nvt : eu(o.onderhoud), A ? eu(A.jaarBesparing - A.perJaar) : '—', eu(B.jaarBesparing - B.perJaar));
+  rij('Besparing per jaar (€)', o.euroClaim === null ? nvt : eu(o.euroClaim), A ? eu(A.perJaar) : '—', eu(B.perJaar),
+    'Minder gaskosten − extra stroomkosten − onderhoud. In de offertekolom staat het bedrag dat de offerte noemt; of de offerte daar de stroom en het onderhoud al vanaf heeft gehaald, zie je bij Controles.');
   rij('Investering na subsidie', o.prijs === null ? nvt : eu(Math.max(0, o.prijs - (o.subsidie ?? 0))), A ? eu(A.netto) : '—', eu(B.netto));
   rij('Terugverdientijd', o.tvtClaim === null ? nvt : `${fmt.jaren(o.tvtClaim)} jaar`, A ? tvt(A) : '—', tvt(B));
   const ul = $('offerte-checks'); ul.replaceChildren();

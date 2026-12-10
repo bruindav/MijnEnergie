@@ -1,3 +1,4 @@
+/* fix-26: Offerte toetsen: uitlegrij onder een tabelrij. */
 /* fix-23: Offerte toetsen: controles met een teken per oordeel. */
 /* fix-22: thuisbatterij: kleuren voor laden en ontladen. */
 /* fix-21: zonnepanelen: velden voor paneeltype en omvormer, tabellen om types te vergelijken. */
@@ -329,3 +330,7 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 #offerte-form fieldset { align-content: start; }
 #tabel-offerte td:first-child { white-space: normal; min-width: 8.5rem; }
 @media (max-width: 600px) { #tabel-offerte { font-size: 0.85rem; } #tabel-offerte th, #tabel-offerte td { padding-left: 6px; padding-right: 6px; } }
+
+/* fix-26: uitlegrij in de offertetabel */
+#tabel-offerte tr.info-rij td { white-space: normal; text-align: left; font-weight: 400; color: var(--tekst-2); }
+#tabel-offerte td:first-child .info-knop { margin-left: 6px; }

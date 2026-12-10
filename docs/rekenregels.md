@@ -1,4 +1,4 @@
-<!-- fix-1, bijgewerkt in fix-5, fix-6, fix-9, fix-12, fix-13, fix-14, fix-15, fix-17, fix-18, fix-21, fix-22, fix-23, fix-24 en fix-25 -->
+<!-- fix-1, bijgewerkt in fix-5, fix-6, fix-9, fix-12, fix-13, fix-14, fix-15, fix-17, fix-18, fix-21, fix-22, fix-23, fix-24, fix-25 en fix-26 -->
 # Rekenregels
 
 Overgenomen uit het eerdere gasdashboard. De app en de scripts volgen deze regels.
@@ -63,6 +63,7 @@ Tabblad Simulatie. Rekent met de gekozen periode (laatste 12 maanden met gasdata
 Kaart in de warmtepompsimulatie. Velden: merk/type, vermogen (kW), prijs, ISDE, onderhoud per jaar, gasverbruik volgens de offerte, beloofde m³ minder, beloofde € per jaar, terugverdientijd, en (optioneel) stroomverbruik in kWh per jaar of SCOP. Alleen getallen en merk/type, in localStorage; geen naam of adres.
 - **Offerte met jouw prijzen:** besparing% = beloofde m³ ÷ jouw stookgas per jaar (max. 100%), stroom via de genoemde kWh of SCOP (anders de SCOP van de simulatie), prijs/subsidie/onderhoud uit de offerte; verder dezelfde rekenregels als de simulatie.
 - **Jouw simulatie:** besparing% en SCOP uit de simulatie, prijs/subsidie/onderhoud uit de offerte.
+- **Gas- en stroomprijs uit de offerte (fix-26, optioneel):** offertekolom Minder gaskosten = beloofde m³ × gasprijs offerte; Extra stroomkosten = kWh (genoemd, of m³ × 9,769 × ketelrendement ÷ genoemde SCOP) × stroomprijs offerte. Controles: gasprijs offerte > 110% van jouw prijs per bespaarde m³ (let op), stroomprijs offerte < 90% van jouw prijs per kWh (let op); met gasprijs en belofte maar zonder stroomprijs: wat de offerte voor stroom rekent (gaskosten − belofte), per kWh.
 - **Besparing per jaar** in de tabel = gas goedkoper − stroom duurder − onderhoud. Terugverdientijd = (prijs − subsidie) ÷ die besparing.
 - **Controles:** gasverbruik offerte vs. eigen (±10%); beloofde m³ als % van stookgas (>100% fout, >85% let op, gangbaar 60–80%); vermogen: per dag warmtevraag = stookgas × 9,769 × ketelrendement, de warmtepomp levert hooguit vermogen × 24 kWh, dat geeft een bovengrens voor het deel van de verwarming; stroomverbruik niet genoemd, of SCOP > 4,5 (let op); beloofde € vs. doorgerekend (fout als de belofte >15% hoger is en dichter bij alleen de gasbesparing ligt: extra stroom niet meegeteld); onderhoud; terugverdientijd = prijs vóór of na subsidie ÷ beloofde besparing.
 

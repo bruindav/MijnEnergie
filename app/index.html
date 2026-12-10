@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- fix-26: Offerte toetsen: gas- en stroomprijs uit de offerte, duidelijkere rijen met uitleg (i). -->
 <!-- fix-25: Simulatie, hybride warmtepomp: vaste of weersafhankelijke aanvoer (stooklijn); COP per dag uit de buitentemperatuur. -->
 <!-- fix-24: Simulatie, hybride warmtepomp: aanvoertemperatuur bepaalt de SCOP (standaard 39 °C). -->
 <!-- fix-23: Simulatie, hybride warmtepomp: kaart Offerte toetsen (offertecijfers naast je eigen verbruik). -->
@@ -446,11 +447,13 @@
             <label>Minder gas (m³ per jaar)<input type="number" data-off="m3Claim" min="0" max="20000" step="1"></label>
             <label>Besparing (€ per jaar)<input type="number" data-off="euroClaim" min="0" max="20000" step="1"></label>
             <label>Terugverdientijd (jaar)<input type="number" data-off="tvtClaim" min="0" max="100" step="0.1"></label>
+            <label>Gasprijs in de offerte (€ per m³)<input type="number" data-off="gasprijsClaim" min="0" max="10" step="0.01"></label>
           </fieldset>
           <fieldset><legend>Stroomverbruik volgens de offerte</legend>
-            <p class="muted klein">Vaak niet genoemd. Vul één van de twee in als de offerte het wel noemt.</p>
+            <p class="muted klein">Vaak niet genoemd. Vul kWh of SCOP in als de offerte het wel noemt.</p>
             <label>Stroom warmtepomp (kWh per jaar)<input type="number" data-off="kwhClaim" min="0" max="30000" step="10"></label>
             <label>Of SCOP<input type="number" data-off="scopClaim" min="1" max="8" step="0.1"></label>
+            <label>Stroomprijs in de offerte (€ per kWh)<input type="number" data-off="stroomprijsClaim" min="0" max="5" step="0.01"></label>
           </fieldset>
         </form>
         <p class="melding" id="melding-offerte" role="status" aria-live="polite"></p>
