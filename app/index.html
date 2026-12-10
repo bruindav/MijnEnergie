@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- fix-23: Simulatie, hybride warmtepomp: kaart Offerte toetsen (offertecijfers naast je eigen verbruik). -->
 <!-- fix-22: thuisbatterij(en) in de zonnepanelen-simulatie: velden, kaart Thuisbatterij, laden/ontladen in de grafieken. -->
 <!-- fix-21: zonnepanelen-simulatie met keuze voor paneeltype en omvormertype, eigen datasheetwaarden en een vergelijking van de types. -->
 <!-- fix-20: blok P1-meter onder Gegevens (status, bijwerken, verbruik per uur van een dag). -->
@@ -414,6 +415,48 @@
 
       <div class="tiles" id="sim-tegels"></div>
       <p class="muted" id="sim-samenvatting"></p>
+
+      <!-- fix-23: offerte toetsen -->
+      <details class="card fold" open id="sim-offerte">
+        <summary><h2>Offerte toetsen</h2></summary>
+        <p class="muted">Vul de cijfers uit een offerte in. De app zet ze naast je eigen gasverbruik en prijzen, telt de extra stroom en het onderhoud mee en laat zien wat realistisch is. Laat leeg wat de offerte niet noemt. Alleen de getallen worden bewaard, in deze browser.</p>
+        <form class="kosten-velden" id="offerte-form">
+          <fieldset><legend>Warmtepomp en prijs</legend>
+            <label>Merk en type<input type="text" data-off="naam" maxlength="60" placeholder="bijv. merk X 4,5 kW hybride"></label>
+            <label>Vermogen (kW)<input type="number" data-off="vermogen" min="0.5" max="50" step="0.1"></label>
+            <label>Prijs incl. btw en installatie (€)<input type="number" data-off="prijs" min="0" max="100000" step="0.01"></label>
+            <label>ISDE-subsidie (€)<input type="number" data-off="subsidie" min="0" max="100000" step="0.01"></label>
+            <label>Onderhoud of serviceplan per jaar (€)<input type="number" data-off="onderhoud" min="0" max="5000" step="1"></label>
+          </fieldset>
+          <fieldset><legend>Wat de offerte belooft</legend>
+            <label>Gasverbruik nu volgens de offerte (m³ per jaar)<input type="number" data-off="gasNu" min="1" max="20000" step="1"></label>
+            <label>Minder gas (m³ per jaar)<input type="number" data-off="m3Claim" min="0" max="20000" step="1"></label>
+            <label>Besparing (€ per jaar)<input type="number" data-off="euroClaim" min="0" max="20000" step="1"></label>
+            <label>Terugverdientijd (jaar)<input type="number" data-off="tvtClaim" min="0" max="100" step="0.1"></label>
+          </fieldset>
+          <fieldset><legend>Stroomverbruik volgens de offerte</legend>
+            <p class="muted klein">Vaak niet genoemd. Vul één van de twee in als de offerte het wel noemt.</p>
+            <label>Stroom warmtepomp (kWh per jaar)<input type="number" data-off="kwhClaim" min="0" max="30000" step="10"></label>
+            <label>Of SCOP<input type="number" data-off="scopClaim" min="1" max="8" step="0.1"></label>
+          </fieldset>
+        </form>
+        <p class="melding" id="melding-offerte" role="status" aria-live="polite"></p>
+        <div id="offerte-uitkomst" hidden>
+          <div class="tw">
+            <table id="tabel-offerte">
+              <thead><tr><th>Per jaar</th><th>Offerte belooft</th><th>Offerte met jouw prijzen</th><th class="totaal">Jouw simulatie</th></tr></thead>
+              <tbody></tbody>
+            </table>
+          </div>
+          <p class="muted klein"><b>Offerte met jouw prijzen:</b> de beloofde m³ (en het genoemde stroomverbruik) doorgerekend met je eigen contracten, inclusief extra stroom en onderhoud. <b>Jouw simulatie:</b> de besparing en SCOP die je hierboven instelt, met de prijs uit de offerte.</p>
+          <h3>Controles</h3>
+          <ul class="offerte-checks" id="offerte-checks"></ul>
+          <div class="bar">
+            <button type="button" class="knop" id="offerte-als-type">Bewaren als type om te vergelijken</button>
+            <button type="button" class="knop" id="offerte-wis">Offerte wissen</button>
+          </div>
+        </div>
+      </details>
 
       <details class="card fold" open id="sim-types">
         <summary><h2>Types vergelijken</h2></summary>

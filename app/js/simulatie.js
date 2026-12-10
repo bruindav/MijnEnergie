@@ -1,3 +1,4 @@
+// fix-23: offerte toetsen: offertegegevens naast de simulatie met eigen verbruik en prijzen (toetsOfferte, maxDekking).
 // fix-17: tabblad Simulatie: wat kost energie met een hybride warmtepomp en hoe snel verdien je die terug?
 // fix-17 (3): stroomverbruik via SCOP of kWh per jaar; types vergelijken.
 // fix-17 (2): besparing alleen op stookgas; warm water en koken (basis) instelbaar, eigen stroomprijs mogelijk.
@@ -161,3 +162,131 @@ export function schoonType(t) {
   return { naam, ...Object.fromEntries(TYPE_VELDEN.map((v) => [v, s[v]])) };
 }
 export const schoneTypes = (lijst) => (Array.isArray(lijst) ? lijst.slice(0, MAX_TYPES).map(schoonType).filter(Boolean) : []);
+
+// ---------- fix-23: offerte toetsen ----------
+/** Gegevens uit een offerte. Alles optioneel (null = niet genoemd). Alleen in de browser bewaard, nooit naam of adres. */
+export const LEGE_OFFERTE = {
+  naam: '', // merk en type, bijv. "Merk X 4,5 kW"
+  vermogen: null, // kW (thermisch vermogen warmtepomp)
+  prijs: null, // € incl. btw en installatie
+  subsidie: null, // € ISDE
+  onderhoud: null, // € per jaar (bijv. serviceplan)
+  gasNu: null, // m³ gas per jaar waarmee de offerte rekent (jouw verbruik volgens de offerte)
+  m3Claim: null, // m³ gas minder per jaar volgens de offerte
+  euroClaim: null, // € besparing per jaar volgens de offerte
+  tvtClaim: null, // terugverdientijd in jaren volgens de offerte
+  kwhClaim: null, // kWh stroom per jaar voor de warmtepomp volgens de offerte
+  scopClaim: null, // SCOP volgens de offerte
+};
+const OFFERTE_GRENZEN = {
+  vermogen: [0.5, 50], prijs: [0, 100000], subsidie: [0, 100000], onderhoud: [0, 5000], gasNu: [1, 20000],
+  m3Claim: [0, 20000], euroClaim: [0, 20000], tvtClaim: [0, 100], kwhClaim: [0, 30000], scopClaim: [1, 8],
+};
+
+export function schoneOfferte(o) {
+  const uit = { ...LEGE_OFFERTE };
+  if (!o || typeof o !== 'object') return uit;
+  uit.naam = String(o.naam ?? '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 60);
+  for (const [veld, [min, max]] of Object.entries(OFFERTE_GRENZEN)) {
+    const n = Number(o[veld]);
+    if (o[veld] !== null && o[veld] !== undefined && o[veld] !== '' && Number.isFinite(n) && n >= min && n <= max) uit[veld] = n;
+  }
+  return uit;
+}
+export const offerteIngevuld = (o) => o.m3Claim !== null || o.euroClaim !== null || o.prijs !== null;
+
+/**
+ * Bovengrens van het deel van de stookwarmte dat een warmtepomp met dit vermogen kan leveren, per dag gerekend:
+ * per dag warmtevraag = stookgas × 9,769 kWh × ketelrendement; de warmtepomp levert hooguit vermogen × 24 uur.
+ * Geeft { dekking (0..1), dagenTeKrap, piekKw (gemiddelde warmtevraag op de koudste dag) } of null.
+ */
+export function maxDekking(gas, periode, basisM3, rendement, kw) {
+  if (!kw) return null;
+  const dagen = gas.filter((d) => d.datum >= periode.van && d.datum <= periode.tot && d.m3);
+  let vraag = 0; let geleverd = 0; let teKrap = 0; let piek = 0;
+  for (const d of dagen) {
+    const w = Math.max(0, d.m3 - basisM3) * KWH_PER_M3 * rendement / 100;
+    vraag += w; geleverd += Math.min(w, kw * 24);
+    if (w > kw * 24) teKrap++;
+    piek = Math.max(piek, w / 24);
+  }
+  return vraag > 0 ? { dekking: geleverd / vraag, dagenTeKrap: teKrap, piekKw: piek } : null;
+}
+
+/**
+ * Zet een offerte naast de simulatie met je eigen verbruik en prijzen.
+ *  o: schoneOfferte(); inst: huidige simulatie-instellingen; reken(sim) = simuleer(...) voor de gekozen periode;
+ *  resNu: reken(inst); dekking: maxDekking() of null.
+ * Geeft twee scenario's en een lijst controles { soort: 'goed' | 'let' | 'fout', tekst }:
+ *  - offerte: de geclaimde m³ (en het geclaimde stroomverbruik of de SCOP) doorgerekend met jouw prijzen;
+ *  - eigen: de besparing% en SCOP van de simulatie, met prijs, subsidie en onderhoud uit de offerte.
+ */
+export function toetsOfferte(o, inst, reken, resNu, dekking) {
+  const prijsVelden = {
+    investering: o.prijs ?? inst.investering, subsidie: o.subsidie ?? (o.prijs !== null ? 0 : inst.subsidie), onderhoud: o.onderhoud ?? 0,
+  };
+  const stook = resNu.stookM3;
+  const totaal = resNu.jaar.m3Nu;
+  const claimPct = o.m3Claim !== null && stook > 0 ? (100 * o.m3Claim) / stook : null;
+  const stroom = o.kwhClaim !== null ? { stroomVia: 'kwh', kwhJaar: o.kwhClaim } : o.scopClaim !== null ? { stroomVia: 'scop', scop: o.scopClaim } : {};
+  const offerte = claimPct === null ? null
+    : reken(schoneSimulatie({ ...inst, ...stroom, ...prijsVelden, besparing: Math.min(100, claimPct) }));
+  const eigenInst = schoneSimulatie({ ...inst, ...prijsVelden });
+  const eigen = reken(eigenInst);
+  const c = [];
+  const n0 = (v) => Math.round(v).toLocaleString('nl-NL');
+  const n1 = (v) => v.toLocaleString('nl-NL', { maximumFractionDigits: 1, minimumFractionDigits: 1 });
+  const eu = (v) => `€\u00a0${n0(v)}`;
+
+  if (o.gasNu !== null && totaal > 0) {
+    const afw = (100 * (o.gasNu - totaal)) / totaal;
+    c.push(Math.abs(afw) <= 10
+      ? { soort: 'goed', tekst: `De offerte gaat uit van ${n0(o.gasNu)} m³ gas per jaar; jij verbruikte ${n0(totaal)} m³ in de gekozen periode. Dat klopt goed.` }
+      : { soort: 'let', tekst: `De offerte gaat uit van ${n0(o.gasNu)} m³ gas per jaar, jij verbruikte ${n0(totaal)} m³ (${afw > 0 ? '+' : '−'}${n0(Math.abs(afw))}%). Alle bedragen in de offerte schuiven daardoor mee.` });
+  }
+  if (claimPct !== null) {
+    const vanTotaal = totaal > 0 ? ` (${n0((100 * o.m3Claim) / totaal)}% van al je gas)` : '';
+    const basis = ` Van je ${n0(totaal)} m³ gaat ongeveer ${n0(totaal - stook)} m³ naar warm water en koken; dat blijft de ketel leveren.`;
+    if (claimPct > 100) c.push({ soort: 'fout', tekst: `De offerte claimt ${n0(o.m3Claim)} m³ minder gas${vanTotaal}. Dat is meer dan al je gas voor verwarming (${n0(stook)} m³ per jaar).${basis}` });
+    else if (claimPct > 85) c.push({ soort: 'let', tekst: `De offerte claimt ${n0(o.m3Claim)} m³ minder gas${vanTotaal}: ${n0(claimPct)}% van je gas voor verwarming. Gangbaar voor een hybride warmtepomp is 60 tot 80%; in een ouder huis met hoge aanvoertemperatuur eerder minder.${basis}` });
+    else c.push({ soort: 'goed', tekst: `De offerte claimt ${n0(o.m3Claim)} m³ minder gas${vanTotaal}: ${n0(claimPct)}% van je gas voor verwarming. Dat ligt binnen wat gangbaar is (60 tot 80%).` });
+  }
+  if (dekking && o.vermogen !== null) {
+    const max = 100 * dekking.dekking;
+    const tekst = `Op je koudste dag vroeg je huis gemiddeld ${n1(dekking.piekKw)} kW warmte. Een warmtepomp van ${n1(o.vermogen)} kW kan per dag gerekend hooguit ${n0(max)}% van je verwarming leveren`
+      + (dekking.dagenTeKrap ? ` (op ${dekking.dagenTeKrap} dagen is hij te klein en springt de ketel bij)` : '') + '. In de praktijk is dat lager: bij vorst levert hij minder en \'s ochtends vraagt het opwarmen meer.';
+    c.push({ soort: claimPct !== null && claimPct > max ? 'fout' : 'goed', tekst: claimPct !== null && claimPct > max ? `${tekst} De geclaimde ${n0(claimPct)}% past daar niet in.` : tekst });
+  }
+  if (offerte) {
+    const kwhOff = offerte.jaar.extraKwh;
+    if (o.kwhClaim === null && o.scopClaim === null) {
+      c.push({ soort: 'let', tekst: `De offerte noemt geen stroomverbruik. Bij SCOP ${n1(inst.scop)} kost ${n0(Math.min(o.m3Claim, stook))} m³ minder gas ongeveer ${n0(kwhOff)} kWh stroom per jaar (${eu(offerte.jaar.extraStroom)}).` });
+    } else {
+      const scop = (Math.min(o.m3Claim, stook) * KWH_PER_M3 * inst.rendement / 100) / Math.max(1, kwhOff);
+      c.push({ soort: scop > 4.5 ? 'let' : 'goed', tekst: `Volgens de offerte gebruikt de warmtepomp ${n0(kwhOff)} kWh per jaar; dat is een SCOP van ${n1(scop)}.`
+        + (scop > 4.5 ? ' Dat is hoog voor een huis met radiatoren (aanvoer rond 55 °C); reken liever met 3 tot 4.' : '') });
+    }
+    if (o.euroClaim !== null) {
+      const gasEuro = offerte.jaar.gasNu - offerte.jaar.gasNieuw;
+      const netto = offerte.jaarBesparing;
+      if (o.euroClaim > netto * 1.15 && Math.abs(o.euroClaim - gasEuro) < Math.abs(o.euroClaim - netto)) {
+        c.push({ soort: 'fout', tekst: `De offerte belooft ${eu(o.euroClaim)} per jaar. Met jouw prijzen is ${n0(Math.min(o.m3Claim, stook))} m³ gas ${eu(gasEuro)} waard, maar de extra stroom kost ${eu(offerte.jaar.extraStroom)}. Netto blijft ${eu(netto)} over: de offerte lijkt de extra stroom niet mee te tellen.` });
+      } else if (Math.abs(o.euroClaim - netto) <= Math.max(50, netto * 0.15)) {
+        c.push({ soort: 'goed', tekst: `De offerte belooft ${eu(o.euroClaim)} per jaar; met jouw prijzen en de extra stroom kom je op ${eu(netto)}. Dat klopt redelijk.` });
+      } else {
+        c.push({ soort: 'let', tekst: `De offerte belooft ${eu(o.euroClaim)} per jaar; met jouw prijzen (gas ${eu(gasEuro)} minder, stroom ${eu(offerte.jaar.extraStroom)} meer) kom je op ${eu(netto)}.` });
+      }
+    }
+  }
+  if (o.onderhoud) c.push({ soort: 'let', tekst: `Onderhoud kost ${eu(o.onderhoud)} per jaar. Dat gaat van de besparing af; reken na of de offerte dat meetelt. Hier is het overal meegeteld.` });
+  if (o.tvtClaim !== null && o.euroClaim) {
+    const bruto = (o.prijs ?? 0) / o.euroClaim;
+    const nettoTvt = Math.max(0, (o.prijs ?? 0) - (o.subsidie ?? 0)) / o.euroClaim;
+    const echt = offerte ? offerte.terugverdientijd : eigen.terugverdientijd;
+    const slot = echt === null ? ' Met jouw prijzen, de extra stroom en het onderhoud verdien je hem niet terug.' : ` Met jouw prijzen, de extra stroom en het onderhoud wordt het ${n1(echt)} jaar.`;
+    if (o.prijs !== null && Math.abs(o.tvtClaim - bruto) < 0.3 && Math.abs(bruto - nettoTvt) >= 0.3) c.push({ soort: 'let', tekst: `De terugverdientijd van ${n1(o.tvtClaim)} jaar is de prijs vóór subsidie gedeeld door de geclaimde besparing. Na subsidie zou het ${n1(nettoTvt)} jaar zijn, maar alleen als die besparing klopt.${slot}` });
+    else if (o.prijs !== null && Math.abs(o.tvtClaim - nettoTvt) < 0.3) c.push({ soort: 'goed', tekst: `De terugverdientijd van ${n1(o.tvtClaim)} jaar is de investering na subsidie gedeeld door de geclaimde besparing.${slot}` });
+    else c.push({ soort: 'let', tekst: `De offerte noemt een terugverdientijd van ${n1(o.tvtClaim)} jaar.${slot}` });
+  }
+  return { claimPct, offerte, eigen, eigenInst, checks: c };
+}
