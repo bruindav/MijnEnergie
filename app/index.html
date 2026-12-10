@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- fix-25: Simulatie, hybride warmtepomp: vaste of weersafhankelijke aanvoer (stooklijn); COP per dag uit de buitentemperatuur. -->
 <!-- fix-24: Simulatie, hybride warmtepomp: aanvoertemperatuur bepaalt de SCOP (standaard 39 °C). -->
 <!-- fix-23: Simulatie, hybride warmtepomp: kaart Offerte toetsen (offertecijfers naast je eigen verbruik). -->
 <!-- fix-22: thuisbatterij(en) in de zonnepanelen-simulatie: velden, kaart Thuisbatterij, laden/ontladen in de grafieken. -->
@@ -386,7 +387,12 @@
           <fieldset><legend>Warmtepomp</legend>
             <label>Besparing op gas voor verwarming (%)<input type="number" data-sim="besparing" min="0" max="100" step="1"></label>
             <label>Stroomverbruik bepalen via<select data-sim="stroomVia"><option value="aanvoer">Aanvoertemperatuur</option><option value="scop">SCOP (zelf invullen)</option><option value="kwh">kWh per jaar</option></select></label>
-            <label data-via="aanvoer">Aanvoertemperatuur cv-water (°C)<input type="number" data-sim="aanvoer" min="25" max="65" step="1"></label>
+            <label data-via="aanvoer">Aanvoer van de ketel<select data-sim="aanvoerSoort"><option value="vast">Vaste temperatuur</option><option value="weer">Weersafhankelijk (stooklijn)</option></select></label>
+            <label data-via="aanvoer" data-soort="vast">Aanvoertemperatuur cv-water (°C)<input type="number" data-sim="aanvoer" min="25" max="65" step="1"></label>
+            <div class="rij" data-via="aanvoer" data-soort="weer">
+              <label>Aanvoer bij −10 °C buiten<input type="number" data-sim="stooklijnKoud" min="25" max="75" step="1"></label>
+              <label>Aanvoer bij +15 °C buiten<input type="number" data-sim="stooklijnWarm" min="20" max="65" step="1"></label>
+            </div>
             <div class="rij" data-via="aanvoer">
               <label>SCOP bij 35 °C<input type="number" data-sim="scop35" min="1" max="8" step="0.1"></label>
               <label>SCOP bij 55 °C<input type="number" data-sim="scop55" min="1" max="8" step="0.1"></label>

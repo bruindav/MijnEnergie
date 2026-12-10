@@ -1,3 +1,4 @@
+// fix-25: weersafhankelijke aanvoer (stooklijn) en COP per dag uit de buitentemperatuur.
 // fix-24: aanvoertemperatuur: SCOP volgt uit de aanvoertemperatuur (lineair tussen SCOP bij 35 en 55 °C).
 // fix-23: offerte toetsen: offertegegevens naast de simulatie met eigen verbruik en prijzen (toetsOfferte, maxDekking).
 // fix-17: tabblad Simulatie: wat kost energie met een hybride warmtepomp en hoe snel verdien je die terug?
@@ -17,6 +18,9 @@ export const STANDAARD_SIMULATIE = {
   stroomVia: 'aanvoer', // fix-24: 'aanvoer' (SCOP uit aanvoertemperatuur), 'scop' (zelf opgegeven) of 'kwh' (stroomverbruik per jaar)
   aanvoer: 39, // fix-24: aanvoertemperatuur cv-water (°C)
   scop35: 4.7, scop55: 3.5, // fix-24: SCOP bij 35 en 55 °C aanvoer (datasheet, gemiddeld klimaat)
+  aanvoerSoort: 'vast', // fix-25: 'vast' (ketel op vaste aanvoertemperatuur) of 'weer' (stooklijn, weersafhankelijk)
+  stooklijnKoud: 55, // fix-25: aanvoer (°C) bij −10 °C buiten
+  stooklijnWarm: 30, // fix-25: aanvoer (°C) bij +15 °C buiten
   kwhJaar: 1500, // kWh stroom per jaar voor de warmtepomp (als stroomVia = 'kwh')
   scop: 3.5, // seizoensrendement warmtepomp (kWh warmte per kWh stroom)
   rendement: 90, // % rendement van de cv-ketel (bovenwaarde)
@@ -26,7 +30,7 @@ export const STANDAARD_SIMULATIE = {
 };
 
 const GRENZEN = {
-  besparing: [0, 100], basisVan: [1, 12], basisTot: [1, 12], basisEigen: [0, 20], stroomPrijs: [0, 5], kwhJaar: [0, 30000], scop: [1, 8], aanvoer: [25, 65], scop35: [1, 8], scop55: [1, 8], rendement: [50, 110], investering: [0, 100000], subsidie: [0, 100000], onderhoud: [0, 5000],
+  besparing: [0, 100], basisVan: [1, 12], basisTot: [1, 12], basisEigen: [0, 20], stroomPrijs: [0, 5], kwhJaar: [0, 30000], scop: [1, 8], aanvoer: [25, 65], scop35: [1, 8], scop55: [1, 8], stooklijnKoud: [25, 75], stooklijnWarm: [20, 65], rendement: [50, 110], investering: [0, 100000], subsidie: [0, 100000], onderhoud: [0, 5000],
 };
 
 /** Controleert de instellingen; ongeldige waarden worden de standaardwaarde. */
@@ -40,6 +44,7 @@ export function schoneSimulatie(s) {
   uit.stroomVia = ['kwh', 'scop', 'aanvoer'].includes(s.stroomVia) ? s.stroomVia : 'aanvoer';
   // fix-24: oude instellingen met de oude standaard-SCOP (3,5) en nog geen aanvoertemperatuur gaan over op 'aanvoer'
   if (s.stroomVia === 'scop' && Number(s.scop) === 3.5 && s.aanvoer === undefined) uit.stroomVia = 'aanvoer';
+  uit.aanvoerSoort = s.aanvoerSoort === 'weer' ? 'weer' : 'vast'; // fix-25
   uit.basisVan = Math.round(uit.basisVan); uit.basisTot = Math.round(uit.basisTot);
   return uit;
 }
@@ -49,12 +54,35 @@ export function schoneSimulatie(s) {
  * fix-24: SCOP bij een aanvoertemperatuur: lineair door (35 °C, scop35) en (55 °C, scop55), begrensd op 1..8.
  * Vuistregel: elke graad lagere aanvoer geeft ruwweg 2 à 3% hogere SCOP.
  */
-export function scopUitAanvoer(inst) {
-  const v = inst.scop35 + (inst.scop55 - inst.scop35) * (inst.aanvoer - 35) / 20;
+export function scopUitAanvoer(inst, aanvoer = inst.aanvoer) {
+  const v = inst.scop35 + (inst.scop55 - inst.scop35) * (aanvoer - 35) / 20;
   return Math.min(8, Math.max(1, Math.round(v * 100) / 100));
 }
 /** fix-24: de SCOP waarmee gerekend wordt (zelf opgegeven of uit de aanvoertemperatuur). */
 export const effectieveScop = (inst) => (inst.stroomVia === 'aanvoer' ? scopUitAanvoer(inst) : inst.scop);
+// ---------- fix-25: COP per dag ----------
+/** Buitentemperatuur (°C) waarbij de COP per dag gelijk is aan de seizoens-SCOP van het datablad. */
+export const T_REF = 5;
+/** fix-25: aanvoertemperatuur op een dag: vast, of op de stooklijn tussen −10 °C en +15 °C buiten (daarbuiten vlak). */
+export function aanvoerOpDag(inst, buiten) {
+  if (inst.aanvoerSoort !== 'weer') return inst.aanvoer;
+  const t = Math.min(15, Math.max(-10, buiten ?? T_REF));
+  return inst.stooklijnKoud + (inst.stooklijnWarm - inst.stooklijnKoud) * (t + 10) / 25;
+}
+/**
+ * fix-25: COP op een dag. De SCOP bij die aanvoertemperatuur (datablad), gecorrigeerd voor de buitentemperatuur
+ * met de verhouding van het Carnot-rendement: condensor 5 K boven de aanvoer, verdamper 5 K onder de buitenlucht.
+ * Zonder buitentemperatuur: de SCOP bij de aanvoer op T_REF.
+ */
+export function copOpDag(inst, buiten) {
+  const aanvoer = aanvoerOpDag(inst, buiten);
+  const scop = scopUitAanvoer(inst, aanvoer);
+  if (buiten === null || buiten === undefined) return { cop: scop, aanvoer };
+  const heet = aanvoer + 5; // °C; in een verschil vallen de 273,15 K weg
+  const factor = (heet - (T_REF - 5)) / Math.max(5, heet - (buiten - 5));
+  return { cop: Math.min(8, Math.max(1, scop * factor)), aanvoer };
+}
+
 export const kwhPerBespaardeM3 = (inst) => (KWH_PER_M3 * inst.rendement / 100) / effectieveScop(inst);
 
 const plusDagen = (datum, n) => {
@@ -116,7 +144,11 @@ export function simuleer({ gas, stroom }, periode, t, kostInst, sim) {
   const factor = dagen ? 365 / dagen : 0;
   const bespaardTotaal = gasP.reduce((a, d) => a + bespaardOp(d), 0);
   // Met een opgegeven kWh per jaar wordt die stroom verdeeld naar rato van het bespaarde gas per dag.
-  const perKwh = sim.stroomVia === 'kwh' ? (bespaardTotaal > 0 ? sim.kwhJaar / (bespaardTotaal * factor) : 0) : kwhPerBespaardeM3(sim);
+  const perKwhVast = sim.stroomVia === 'kwh' ? (bespaardTotaal > 0 ? sim.kwhJaar / (bespaardTotaal * factor) : 0) : kwhPerBespaardeM3(sim);
+  // fix-25: bij 'aanvoer' een COP per dag uit de buitentemperatuur (en de stooklijn)
+  const perDag = sim.stroomVia === 'aanvoer';
+  const warmtePerM3 = KWH_PER_M3 * sim.rendement / 100;
+  let dagenMetTemp = 0; let aanvoerGewogen = 0;
 
   const maanden = new Map();
   const maand = (m) => {
@@ -130,7 +162,14 @@ export function simuleer({ gas, stroom }, periode, t, kostInst, sim) {
   for (const d of gasP) {
     const bespaard = bespaardOp(d);
     if (bespaard <= 0) continue;
-    const kwh = bespaard * perKwh;
+    let kwh = bespaard * perKwhVast;
+    if (perDag) {
+      const heeftTemp = d.temp_gem !== null && d.temp_gem !== undefined;
+      const { cop, aanvoer } = copOpDag(sim, heeftTemp ? d.temp_gem : null);
+      if (heeftTemp) dagenMetTemp++;
+      kwh = bespaard * warmtePerM3 / cop;
+      aanvoerGewogen += aanvoer * bespaard;
+    }
     const p = sim.stroomPrijs !== null ? { prijs: sim.stroomPrijs, metContract: true } : stroomPrijsPerKwh(t, kostInst, d.datum);
     if (!p.metContract) zonderStroomContract++;
     const m = maand(d.datum.slice(0, 7));
@@ -144,10 +183,12 @@ export function simuleer({ gas, stroom }, periode, t, kostInst, sim) {
   const totaal = { nu: som('nu'), nieuw: som('nieuw'), m3Nu: som('m3Nu'), m3Nieuw: som('m3Nieuw'), extraKwh: som('extraKwh'), extraStroom: som('extraStroom'), gasNu: som('gasNu'), gasNieuw: som('gasNieuw') };
   const jaar = Object.fromEntries(Object.entries(totaal).map(([k, v]) => [k, v * factor]));
   const jaarBesparing = jaar.nu - jaar.nieuw;
+  const perKwh = perDag ? (bespaardTotaal > 0 ? totaal.extraKwh / bespaardTotaal : kwhPerBespaardeM3(sim)) : perKwhVast; // fix-25
   const netto = Math.max(0, sim.investering - sim.subsidie);
   const perJaar = jaarBesparing - sim.onderhoud;
   return {
     rijen, totaal, jaar, dagen, factor, perKwh,
+    dagenMetTemp, gemAanvoer: perDag && bespaardTotaal > 0 ? aanvoerGewogen / bespaardTotaal : null, // fix-25
     scopEffectief: perKwh > 0 ? (KWH_PER_M3 * sim.rendement / 100) / perKwh : null, jaarBesparing, netto, perJaar,
     terugverdientijd: perJaar > 0 ? netto / perJaar : null,
     gasZonderKosten: gasNu.reduce((a, r) => a + r.gasZonderKosten, 0),
@@ -166,7 +207,7 @@ export function terugverdienLijn(res, jaren) {
 
 // ---------- fix-17: types vergelijken ----------
 /** Velden die per warmtepomptype verschillen; de rest (periode, basis, stroomprijs, rendement ketel) is gedeeld. */
-export const TYPE_VELDEN = ['besparing', 'stroomVia', 'scop', 'aanvoer', 'scop35', 'scop55', 'kwhJaar', 'investering', 'subsidie', 'onderhoud'];
+export const TYPE_VELDEN = ['besparing', 'stroomVia', 'scop', 'aanvoer', 'scop35', 'scop55', 'aanvoerSoort', 'stooklijnKoud', 'stooklijnWarm', 'kwhJaar', 'investering', 'subsidie', 'onderhoud'];
 export const MAX_TYPES = 8;
 
 export function schoonType(t) {
@@ -275,14 +316,14 @@ export function toetsOfferte(o, inst, reken, resNu, dekking) {
   if (offerte) {
     const kwhOff = offerte.jaar.extraKwh;
     if (o.kwhClaim === null && o.scopClaim === null) {
-      c.push({ soort: 'let', tekst: `De offerte noemt geen stroomverbruik. Bij SCOP ${n1(effectieveScop(inst))}${inst.stroomVia === 'aanvoer' ? ` (aanvoer ${n0(inst.aanvoer)} °C)` : ''} kost ${n0(Math.min(o.m3Claim, stook))} m³ minder gas ongeveer ${n0(kwhOff)} kWh stroom per jaar (${eu(offerte.jaar.extraStroom)}).` });
+      c.push({ soort: 'let', tekst: `De offerte noemt geen stroomverbruik. Bij SCOP ${n1(resNu.scopEffectief ?? effectieveScop(inst))}${inst.stroomVia === 'aanvoer' ? (inst.aanvoerSoort === 'weer' ? ' (weersafhankelijke aanvoer)' : ` (aanvoer ${n0(inst.aanvoer)} °C)`) : ''} kost ${n0(Math.min(o.m3Claim, stook))} m³ minder gas ongeveer ${n0(kwhOff)} kWh stroom per jaar (${eu(offerte.jaar.extraStroom)}).` });
     } else {
       const scop = (Math.min(o.m3Claim, stook) * KWH_PER_M3 * inst.rendement / 100) / Math.max(1, kwhOff);
       // fix-24: vergelijk met de SCOP die bij jouw aanvoertemperatuur te verwachten is
-      const verwacht = scopUitAanvoer(inst);
+      const verwacht = inst.stroomVia === 'aanvoer' && resNu.scopEffectief ? resNu.scopEffectief : scopUitAanvoer(inst); // fix-25: per dag
       const hoog = scop > verwacht + 0.5;
       c.push({ soort: hoog ? 'let' : 'goed', tekst: `Volgens de offerte gebruikt de warmtepomp ${n0(kwhOff)} kWh per jaar; dat is een SCOP van ${n1(scop)}.`
-        + ` Bij jouw aanvoertemperatuur van ${n0(inst.aanvoer)} °C is ongeveer ${n1(verwacht)} te verwachten`
+        + ` Bij jouw ${inst.aanvoerSoort === 'weer' && inst.stroomVia === 'aanvoer' ? 'weersafhankelijke aanvoer' : `aanvoertemperatuur van ${n0(inst.aanvoer)} °C`} is ongeveer ${n1(verwacht)} te verwachten`
         + (hoog ? '; de offerte is dus optimistisch.' : scop < verwacht - 0.5 ? '; de offerte rekent voorzichtig.' : ', dus dat klopt.') });
     }
     if (o.euroClaim !== null) {

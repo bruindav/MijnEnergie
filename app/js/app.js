@@ -1,3 +1,4 @@
+// fix-25: weersafhankelijke aanvoer (stooklijn) in de warmtepompsimulatie; COP per dag uit de buitentemperatuur.
 // fix-24: aanvoertemperatuur in de warmtepompsimulatie (SCOP uit aanvoertemperatuur), uitleg en types.
 // fix-23: Simulatie, hybride warmtepomp: kaart Offerte toetsen (offertecijfers naast eigen verbruik en prijzen).
 // fix-20: P1-meter: standen uit Firestore omrekenen naar dagen (aanvullen) en verbruik per uur van één dag tonen.
@@ -33,7 +34,7 @@ import {
   NETBEHEERDERS, contractenVan, schoonContract, overlap, sorteerContracten, laadNetbeheer, laadLeveranciers, netbeheerPerMaand, MAX_CONTRACTEN, // fix-15
 } from './kosten.js';
 import { schoneSimulatie, referentiePeriodes, simuleer, terugverdienLijn, schoonType, schoneTypes, TYPE_VELDEN, MAX_TYPES,
-  schoneOfferte, offerteIngevuld, maxDekking, toetsOfferte, effectieveScop, scopUitAanvoer } from './simulatie.js'; // fix-17, fix-23, fix-24
+  schoneOfferte, offerteIngevuld, maxDekking, toetsOfferte, effectieveScop, T_REF } from './simulatie.js'; // fix-17, fix-23, fix-24, fix-25
 import {
   RICHTINGEN, PROFIELEN, schoneZon, kwp, schoneVariant, schoneVarianten, VARIANT_VELDEN, MAX_VARIANTEN,
   haalInstraling, zonPeriodes, stroomInPeriode, simuleerZon, SEIZOENEN,
@@ -1395,7 +1396,7 @@ async function tekenSimulatie() {
   if (!periodes.some((p) => p.sleutel === simStaat.periode)) simStaat.periode = 'laatste12';
   vulSelect($('kies-simperiode'), periodes.map((p) => [p.sleutel, p.label]), simStaat.periode);
   const periode = periodes.find((p) => p.sleutel === simStaat.periode);
-  for (const l of $('sim-form').querySelectorAll('[data-via]')) l.hidden = l.dataset.via !== inst.stroomVia;
+  for (const l of $('sim-form').querySelectorAll('[data-via]')) l.hidden = l.dataset.via !== inst.stroomVia || (l.dataset.soort !== undefined && l.dataset.soort !== inst.aanvoerSoort); // fix-25
 
   const reken = (sim) => simuleer({ gas, stroom: staat.data.stroom.rijen }, periode,
     { gas: prijs.tarieven, stroom: kostenStaat.stroomTarieven, netbeheer: kostenStaat.netbeheer },
@@ -1406,17 +1407,22 @@ async function tekenSimulatie() {
   const nl3 = (v) => fmt.eff(v);
   $('sim-kwh-uitleg').textContent = (inst.stroomVia === 'kwh'
     ? `${fmt.m3Heel(inst.kwhJaar)} kWh per jaar is ${nl3(perKwh)} kWh per bespaarde m³ gas${res.scopEffectief ? ` (komt overeen met SCOP ${fmt.jaren(res.scopEffectief)})` : ''}. `
-    : `Per bespaarde m³ gas gebruikt de warmtepomp ${nl3(perKwh)} kWh stroom (9,77 kWh × ${inst.rendement}% ÷ SCOP ${fmt.jaren(effectieveScop(inst))}). `)
+    : `Per bespaarde m³ gas gebruikt de warmtepomp ${nl3(perKwh)} kWh stroom (9,77 kWh × ${inst.rendement}% ÷ SCOP ${fmt.jaren(inst.stroomVia === 'aanvoer' ? res.scopEffectief : effectieveScop(inst))}${inst.stroomVia === 'aanvoer' ? ', gemiddeld over je stookdagen' : ''}). `)
     + (res.gemStroomPrijs === null ? '' : inst.stroomPrijs !== null ? `Stroomprijs: € ${nl3(inst.stroomPrijs)} per kWh (eigen waarde).`
       : `Stroomprijs uit je contracten: gemiddeld € ${nl3(res.gemStroomPrijs)} per kWh (leveringstarief + energiebelasting + btw).`);
   // fix-24: uitleg aanvoertemperatuur
   if (inst.stroomVia === 'aanvoer') {
-    const s = scopUitAanvoer(inst);
-    const s55 = scopUitAanvoer({ ...inst, aanvoer: 55 });
-    const kwh55 = s > 0 ? Math.round(100 * (s / s55 - 1)) : 0;
-    $('sim-aanvoer-uitleg').textContent = `Bij ${inst.aanvoer} °C rekent de app met SCOP ${fmt.jaren(s)}`
-      + (inst.aanvoer < 55 ? `; bij 55 °C (SCOP ${fmt.jaren(s55)}) zou de warmtepomp ${kwh55}% meer stroom gebruiken. ` : '. ')
-      + 'Neem de aanvoertemperatuur op een koude dag. De SCOP bij 35 en 55 °C staat op het datablad.';
+    // fix-25: seizoensgemiddelde uit de COP per dag; vergelijk met een vaste aanvoer van 55 °C
+    const r55 = inst.aanvoerSoort === 'vast' && inst.aanvoer >= 55 ? null : reken(schoneSimulatie({ ...inst, aanvoerSoort: 'vast', aanvoer: 55 }));
+    const meer = r55 && res.jaar.extraKwh > 0 ? Math.round(100 * (r55.jaar.extraKwh / res.jaar.extraKwh - 1)) : null;
+    const zonderTemp = res.dagenMetTemp < res.dagen;
+    $('sim-aanvoer-uitleg').textContent = (inst.aanvoerSoort === 'weer'
+      ? `Met deze stooklijn is de aanvoer gemiddeld ${res.gemAanvoer === null ? '—' : Math.round(res.gemAanvoer)} °C (gewogen naar je stookgas). `
+      : `Aanvoer vast op ${inst.aanvoer} °C. `)
+      + `Over je stookdagen komt de SCOP uit op ${fmt.jaren(res.scopEffectief)}: op koude dagen is de COP lager, op zachte dagen hoger. `
+      + (meer !== null ? `Bij een vaste aanvoer van 55 °C zou de warmtepomp ${meer}% meer stroom gebruiken. ` : '')
+      + (zonderTemp ? `${res.dagen - res.dagenMetTemp} dagen hebben geen buitentemperatuur; daar rekent de app met ${T_REF} °C. ` : '')
+      + 'De SCOP bij 35 en 55 °C staat op het datablad.';
   }
   const b = res.basis;
   const maandNaam = (n) => MAANDEN[n - 1];
@@ -1519,7 +1525,7 @@ function tekenTypes(reken, huidig) {
     const tr = el('tr', null, index === null ? 'huidig' : '');
     cel(tr, naam);
     cel(tr, `${fmt.m3Heel(res.jaar.m3Nu - res.jaar.m3Nieuw)} m³ (${sim.besparing}%)`);
-    cel(tr, `${fmt.m3Heel(res.jaar.extraKwh)}${sim.stroomVia !== 'kwh' ? ` (SCOP ${fmt.jaren(effectieveScop(sim))}${sim.stroomVia === 'aanvoer' ? `, ${sim.aanvoer} °C` : ''})` : ''}`);
+    cel(tr, `${fmt.m3Heel(res.jaar.extraKwh)}${sim.stroomVia !== 'kwh' ? ` (SCOP ${fmt.jaren(sim.stroomVia === 'aanvoer' ? res.scopEffectief : effectieveScop(sim))}${sim.stroomVia === 'aanvoer' ? (sim.aanvoerSoort === 'weer' ? ', stooklijn' : `, ${sim.aanvoer} °C`) : ''})` : ''}`);
     cel(tr, `${res.jaarBesparing < 0 ? '−' : ''}${fmt.euro(Math.abs(res.jaarBesparing))}`, res.jaarBesparing >= 0 ? 'goed' : 'slecht');
     cel(tr, fmt.euro(res.netto));
     cel(tr, res.terugverdientijd === null ? 'niet' : `${fmt.jaren(res.terugverdientijd)} jaar`, 'totaal');
@@ -1588,7 +1594,8 @@ function koppelSimulatie() {
   $('sim-form').addEventListener('change', (e) => {
     if (e.target.id === 'kies-simperiode') { simStaat.periode = e.target.value; bewaarSimInstellingen(); tekenSimulatie(); return; }
     const i = e.target.closest('[data-sim]'); if (!i) return;
-    if (i.dataset.sim === 'stroomVia') { simStaat.inst = schoneSimulatie({ ...simStaat.inst, stroomVia: i.value }); bewaarSimInstellingen(); tekenSimulatie(); return; }
+    if (i.dataset.sim === 'stroomVia' || i.dataset.sim === 'aanvoerSoort') { simStaat.inst = schoneSimulatie({ ...simStaat.inst, [i.dataset.sim]: i.value }); // fix-25: aanvoerSoort
+      bewaarSimInstellingen(); tekenSimulatie(); return; }
     const v = leesGetal(i.value);
     const min = i.min === undefined || i.min === '' ? 1 : Number(i.min); const max = i.max === undefined || i.max === '' ? 12 : Number(i.max);
     if (!(v === null && i.dataset.leeg === 'ja') && (v === null || !(Number.isFinite(v) && v >= min && v <= max))) {
