@@ -1,3 +1,4 @@
+// fix-26: offerte: gas- en stroomprijs uit de offerte; geclaimde gas- en stroomkosten in euro's en controles op die prijzen.
 // fix-25: weersafhankelijke aanvoer (stooklijn) en COP per dag uit de buitentemperatuur.
 // fix-24: aanvoertemperatuur: SCOP volgt uit de aanvoertemperatuur (lineair tussen SCOP bij 35 en 55 °C).
 // fix-23: offerte toetsen: offertegegevens naast de simulatie met eigen verbruik en prijzen (toetsOfferte, maxDekking).
@@ -233,10 +234,12 @@ export const LEGE_OFFERTE = {
   tvtClaim: null, // terugverdientijd in jaren volgens de offerte
   kwhClaim: null, // kWh stroom per jaar voor de warmtepomp volgens de offerte
   scopClaim: null, // SCOP volgens de offerte
+  gasprijsClaim: null, // fix-26: € per m³ waarmee de offerte rekent
+  stroomprijsClaim: null, // fix-26: € per kWh waarmee de offerte rekent
 };
 const OFFERTE_GRENZEN = {
   vermogen: [0.5, 50], prijs: [0, 100000], subsidie: [0, 100000], onderhoud: [0, 5000], gasNu: [1, 20000],
-  m3Claim: [0, 20000], euroClaim: [0, 20000], tvtClaim: [0, 100], kwhClaim: [0, 30000], scopClaim: [1, 8],
+  m3Claim: [0, 20000], euroClaim: [0, 20000], tvtClaim: [0, 100], kwhClaim: [0, 30000], scopClaim: [1, 8], gasprijsClaim: [0, 10], stroomprijsClaim: [0, 5],
 };
 
 export function schoneOfferte(o) {
@@ -248,6 +251,18 @@ export function schoneOfferte(o) {
     if (o[veld] !== null && o[veld] !== undefined && o[veld] !== '' && Number.isFinite(n) && n >= min && n <= max) uit[veld] = n;
   }
   return uit;
+}
+/**
+ * fix-26: wat de offerte in euro's zegt over gas en stroom (alleen als de prijzen in de offerte staan).
+ * kWh: genoemd, of uit de genoemde SCOP (m³ × 9,769 × ketelrendement ÷ SCOP). Geeft { gasEuro, kwh, stroomEuro } (null = onbekend).
+ */
+export function offerteEuros(o, rendement) {
+  const kwh = o.kwhClaim ?? (o.scopClaim !== null && o.m3Claim !== null ? (o.m3Claim * KWH_PER_M3 * rendement / 100) / o.scopClaim : null);
+  return {
+    gasEuro: o.m3Claim !== null && o.gasprijsClaim !== null ? o.m3Claim * o.gasprijsClaim : null,
+    kwh,
+    stroomEuro: kwh !== null && o.stroomprijsClaim !== null ? kwh * o.stroomprijsClaim : null,
+  };
 }
 export const offerteIngevuld = (o) => o.m3Claim !== null || o.euroClaim !== null || o.prijs !== null;
 
@@ -329,13 +344,39 @@ export function toetsOfferte(o, inst, reken, resNu, dekking) {
     if (o.euroClaim !== null) {
       const gasEuro = offerte.jaar.gasNu - offerte.jaar.gasNieuw;
       const netto = offerte.jaarBesparing;
-      if (o.euroClaim > netto * 1.15 && Math.abs(o.euroClaim - gasEuro) < Math.abs(o.euroClaim - netto)) {
+      // fix-26: met een gasprijs uit de offerte is te zien wat de offerte voor stroom rekent (zie verderop); dan geen gok
+      if (o.gasprijsClaim === null && o.euroClaim > netto * 1.15 && Math.abs(o.euroClaim - gasEuro) < Math.abs(o.euroClaim - netto)) {
         c.push({ soort: 'fout', tekst: `De offerte belooft ${eu(o.euroClaim)} per jaar. Met jouw prijzen is ${n0(Math.min(o.m3Claim, stook))} m³ gas ${eu(gasEuro)} waard, maar de extra stroom kost ${eu(offerte.jaar.extraStroom)}. Netto blijft ${eu(netto)} over: de offerte lijkt de extra stroom niet mee te tellen.` });
       } else if (Math.abs(o.euroClaim - netto) <= Math.max(50, netto * 0.15)) {
         c.push({ soort: 'goed', tekst: `De offerte belooft ${eu(o.euroClaim)} per jaar; met jouw prijzen en de extra stroom kom je op ${eu(netto)}. Dat klopt redelijk.` });
       } else {
         c.push({ soort: 'let', tekst: `De offerte belooft ${eu(o.euroClaim)} per jaar; met jouw prijzen (gas ${eu(gasEuro)} minder, stroom ${eu(offerte.jaar.extraStroom)} meer) kom je op ${eu(netto)}.` });
       }
+    }
+  }
+  // fix-26: prijzen in de offerte tegen jouw prijzen
+  if (offerte) {
+    const bespaardM3 = offerte.jaar.m3Nu - offerte.jaar.m3Nieuw;
+    const jouwGas = bespaardM3 > 0 ? (offerte.jaar.gasNu - offerte.jaar.gasNieuw) / bespaardM3 : null;
+    const jouwStroom = offerte.jaar.extraKwh > 0 ? offerte.jaar.extraStroom / offerte.jaar.extraKwh : null;
+    const p2 = (v) => `€\u00a0${v.toLocaleString('nl-NL', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    if (o.gasprijsClaim !== null && jouwGas) {
+      const hoog = o.gasprijsClaim > jouwGas * 1.1;
+      c.push({ soort: hoog ? 'let' : 'goed', tekst: `De offerte rekent met ${p2(o.gasprijsClaim)} per m³ gas. Elke m³ die jij minder verbruikt, scheelt jou ${p2(jouwGas)} (leveringsprijs, energiebelasting en btw; de vaste kosten blijven).`
+        + (hoog ? ' De offerte rekent dus met een hogere gasprijs dan jij betaalt, en de besparing valt hoger uit.' : '') });
+    }
+    if (o.stroomprijsClaim !== null && jouwStroom) {
+      const laag = o.stroomprijsClaim < jouwStroom * 0.9;
+      c.push({ soort: laag ? 'let' : 'goed', tekst: `De offerte rekent met ${p2(o.stroomprijsClaim)} per kWh stroom; jij betaalt ${p2(jouwStroom)}.`
+        + (laag ? ' Met een te lage stroomprijs lijkt de warmtepomp goedkoper dan hij is.' : '') });
+    }
+    const e = offerteEuros(o, inst.rendement);
+    if (e.gasEuro !== null && o.euroClaim !== null && e.stroomEuro === null) {
+      const rest = e.gasEuro - o.euroClaim;
+      c.push({ soort: rest > 0 ? 'goed' : 'fout', tekst: rest > 0
+        ? `${n0(o.m3Claim)} m³ × ${p2(o.gasprijsClaim)} is ${eu(e.gasEuro)} minder gaskosten. De offerte belooft ${eu(o.euroClaim)}, dus rekent de offerte ${eu(rest)} voor stroom${o.onderhoud ? ' (en misschien onderhoud)' : ''}`
+          + (e.kwh ? `: ${p2(rest / e.kwh)} per kWh bij ${n0(e.kwh)} kWh.` : '.')
+        : `${n0(o.m3Claim)} m³ × ${p2(o.gasprijsClaim)} is ${eu(e.gasEuro)}, maar de offerte belooft ${eu(o.euroClaim)}: meer dan het gas waard is. De extra stroom is dan niet meegeteld.` });
     }
   }
   if (o.onderhoud) c.push({ soort: 'let', tekst: `Onderhoud kost ${eu(o.onderhoud)} per jaar. Dat gaat van de besparing af; reken na of de offerte dat meetelt. Hier is het overal meegeteld.` });
