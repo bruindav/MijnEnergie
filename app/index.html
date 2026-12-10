@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- fix-24: Simulatie, hybride warmtepomp: aanvoertemperatuur bepaalt de SCOP (standaard 39 °C). -->
 <!-- fix-23: Simulatie, hybride warmtepomp: kaart Offerte toetsen (offertecijfers naast je eigen verbruik). -->
 <!-- fix-22: thuisbatterij(en) in de zonnepanelen-simulatie: velden, kaart Thuisbatterij, laden/ontladen in de grafieken. -->
 <!-- fix-21: zonnepanelen-simulatie met keuze voor paneeltype en omvormertype, eigen datasheetwaarden en een vergelijking van de types. -->
@@ -384,7 +385,13 @@
         <form class="kosten-velden" id="sim-form">
           <fieldset><legend>Warmtepomp</legend>
             <label>Besparing op gas voor verwarming (%)<input type="number" data-sim="besparing" min="0" max="100" step="1"></label>
-            <label>Stroomverbruik opgeven als<select data-sim="stroomVia"><option value="scop">SCOP (rendement)</option><option value="kwh">kWh per jaar</option></select></label>
+            <label>Stroomverbruik bepalen via<select data-sim="stroomVia"><option value="aanvoer">Aanvoertemperatuur</option><option value="scop">SCOP (zelf invullen)</option><option value="kwh">kWh per jaar</option></select></label>
+            <label data-via="aanvoer">Aanvoertemperatuur cv-water (°C)<input type="number" data-sim="aanvoer" min="25" max="65" step="1"></label>
+            <div class="rij" data-via="aanvoer">
+              <label>SCOP bij 35 °C<input type="number" data-sim="scop35" min="1" max="8" step="0.1"></label>
+              <label>SCOP bij 55 °C<input type="number" data-sim="scop55" min="1" max="8" step="0.1"></label>
+            </div>
+            <p class="muted klein" data-via="aanvoer" id="sim-aanvoer-uitleg"></p>
             <label data-via="scop">SCOP (rendement warmtepomp)<input type="number" data-sim="scop" min="1" max="8" step="0.1"></label>
             <label data-via="kwh" hidden>Stroomverbruik warmtepomp (kWh per jaar)<input type="number" data-sim="kwhJaar" min="0" max="30000" step="10"></label>
             <label>Rendement cv-ketel (%)<input type="number" data-sim="rendement" min="50" max="110" step="1"></label>

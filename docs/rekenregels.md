@@ -1,4 +1,4 @@
-<!-- fix-1, bijgewerkt in fix-5, fix-6, fix-9, fix-12, fix-13, fix-14, fix-15, fix-17, fix-18, fix-21, fix-22 en fix-23 -->
+<!-- fix-1, bijgewerkt in fix-5, fix-6, fix-9, fix-12, fix-13, fix-14, fix-15, fix-17, fix-18, fix-21, fix-22, fix-23 en fix-24 -->
 # Rekenregels
 
 Overgenomen uit het eerdere gasdashboard. De app en de scripts volgen deze regels.
@@ -51,6 +51,7 @@ Tabblad Simulatie. Rekent met de gekozen periode (laatste 12 maanden met gasdata
 - **Warm water en koken (basis):** gemiddeld gasverbruik per dag in instelbare maanden (standaard mei t/m juli; eerst binnen de periode, anders alle jaren), of een eigen waarde in m³ per dag.
 - **Gas straks:** per dag stookgas = verbruik − basis (minimaal 0); daarvan besparing% minder m³. Bij dynamisch gas daalt de marktprijskost van die dag naar rato. Energiebelasting en opslag dalen mee; vaste leveringskosten en netbeheer gas blijven (de cv-ketel blijft).
 - **Extra stroom:** via SCOP: bespaarde m³ × 9,769 kWh × ketelrendement ÷ SCOP (standaard 90% en 3,5: ongeveer 2,5 kWh per m³). Of via een opgegeven stroomverbruik in kWh per jaar, verdeeld over de dagen naar rato van het bespaarde gas; de app toont de SCOP die daarmee overeenkomt.
+- **Aanvoertemperatuur (fix-24, standaard):** SCOP = SCOP35 + (SCOP55 − SCOP35) × (aanvoer − 35) ÷ 20, begrensd op 1..8 (standaard 4,7 bij 35 °C en 3,5 bij 55 °C, aanvoer 39 °C). Oude instellingen met SCOP 3,5 en zonder aanvoertemperatuur gaan hierop over. Offerte toetsen vergelijkt een genoemde SCOP met deze waarde (meer dan 0,5 hoger: optimistisch).
 - **Types vergelijken:** besparing, stroomverbruik, investering, subsidie en onderhoud per type bewaren (maximaal 8, in localStorage); periode, basis, stroomprijs en ketelrendement gelden voor alle types.
 - **Prijs extra stroom:** een eigen prijs per kWh (alles incl.), of anders: leveringstarief van het contract van die dag (zonder energiebelasting) + energiebelasting van dat jaar, plus btw. Zonder contract: het vaste vergelijkingstarief uit Kosten. Vaste kosten veranderen niet.
 - **Per jaar:** totaal over de periode × 365 ÷ dagen met gasdata.

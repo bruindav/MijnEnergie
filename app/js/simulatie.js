@@ -1,3 +1,4 @@
+// fix-24: aanvoertemperatuur: SCOP volgt uit de aanvoertemperatuur (lineair tussen SCOP bij 35 en 55 °C).
 // fix-23: offerte toetsen: offertegegevens naast de simulatie met eigen verbruik en prijzen (toetsOfferte, maxDekking).
 // fix-17: tabblad Simulatie: wat kost energie met een hybride warmtepomp en hoe snel verdien je die terug?
 // fix-17 (3): stroomverbruik via SCOP of kWh per jaar; types vergelijken.
@@ -13,7 +14,9 @@ export const STANDAARD_SIMULATIE = {
   basisVan: 5, basisTot: 7, // maanden (1-12) waarin alleen warm water en koken gas gebruiken (mei t/m juli)
   basisEigen: null, // eigen m³ per dag voor warm water en koken; null = uit de maanden
   stroomPrijs: null, // eigen € per kWh incl. alles; null = uit het contract
-  stroomVia: 'scop', // 'scop' of 'kwh' (opgegeven stroomverbruik per jaar)
+  stroomVia: 'aanvoer', // fix-24: 'aanvoer' (SCOP uit aanvoertemperatuur), 'scop' (zelf opgegeven) of 'kwh' (stroomverbruik per jaar)
+  aanvoer: 39, // fix-24: aanvoertemperatuur cv-water (°C)
+  scop35: 4.7, scop55: 3.5, // fix-24: SCOP bij 35 en 55 °C aanvoer (datasheet, gemiddeld klimaat)
   kwhJaar: 1500, // kWh stroom per jaar voor de warmtepomp (als stroomVia = 'kwh')
   scop: 3.5, // seizoensrendement warmtepomp (kWh warmte per kWh stroom)
   rendement: 90, // % rendement van de cv-ketel (bovenwaarde)
@@ -23,7 +26,7 @@ export const STANDAARD_SIMULATIE = {
 };
 
 const GRENZEN = {
-  besparing: [0, 100], basisVan: [1, 12], basisTot: [1, 12], basisEigen: [0, 20], stroomPrijs: [0, 5], kwhJaar: [0, 30000], scop: [1, 8], rendement: [50, 110], investering: [0, 100000], subsidie: [0, 100000], onderhoud: [0, 5000],
+  besparing: [0, 100], basisVan: [1, 12], basisTot: [1, 12], basisEigen: [0, 20], stroomPrijs: [0, 5], kwhJaar: [0, 30000], scop: [1, 8], aanvoer: [25, 65], scop35: [1, 8], scop55: [1, 8], rendement: [50, 110], investering: [0, 100000], subsidie: [0, 100000], onderhoud: [0, 5000],
 };
 
 /** Controleert de instellingen; ongeldige waarden worden de standaardwaarde. */
@@ -34,13 +37,25 @@ export function schoneSimulatie(s) {
     const n = Number(s[veld]);
     if (s[veld] !== null && s[veld] !== undefined && s[veld] !== '' && Number.isFinite(n) && n >= min && n <= max) uit[veld] = n;
   }
-  uit.stroomVia = s.stroomVia === 'kwh' ? 'kwh' : 'scop';
+  uit.stroomVia = ['kwh', 'scop', 'aanvoer'].includes(s.stroomVia) ? s.stroomVia : 'aanvoer';
+  // fix-24: oude instellingen met de oude standaard-SCOP (3,5) en nog geen aanvoertemperatuur gaan over op 'aanvoer'
+  if (s.stroomVia === 'scop' && Number(s.scop) === 3.5 && s.aanvoer === undefined) uit.stroomVia = 'aanvoer';
   uit.basisVan = Math.round(uit.basisVan); uit.basisTot = Math.round(uit.basisTot);
   return uit;
 }
 
 /** kWh stroom die de warmtepomp gebruikt voor de warmte van 1 m³ bespaard gas. */
-export const kwhPerBespaardeM3 = (inst) => (KWH_PER_M3 * inst.rendement / 100) / inst.scop;
+/**
+ * fix-24: SCOP bij een aanvoertemperatuur: lineair door (35 °C, scop35) en (55 °C, scop55), begrensd op 1..8.
+ * Vuistregel: elke graad lagere aanvoer geeft ruwweg 2 à 3% hogere SCOP.
+ */
+export function scopUitAanvoer(inst) {
+  const v = inst.scop35 + (inst.scop55 - inst.scop35) * (inst.aanvoer - 35) / 20;
+  return Math.min(8, Math.max(1, Math.round(v * 100) / 100));
+}
+/** fix-24: de SCOP waarmee gerekend wordt (zelf opgegeven of uit de aanvoertemperatuur). */
+export const effectieveScop = (inst) => (inst.stroomVia === 'aanvoer' ? scopUitAanvoer(inst) : inst.scop);
+export const kwhPerBespaardeM3 = (inst) => (KWH_PER_M3 * inst.rendement / 100) / effectieveScop(inst);
 
 const plusDagen = (datum, n) => {
   const d = new Date(`${datum}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10);
@@ -151,7 +166,7 @@ export function terugverdienLijn(res, jaren) {
 
 // ---------- fix-17: types vergelijken ----------
 /** Velden die per warmtepomptype verschillen; de rest (periode, basis, stroomprijs, rendement ketel) is gedeeld. */
-export const TYPE_VELDEN = ['besparing', 'stroomVia', 'scop', 'kwhJaar', 'investering', 'subsidie', 'onderhoud'];
+export const TYPE_VELDEN = ['besparing', 'stroomVia', 'scop', 'aanvoer', 'scop35', 'scop55', 'kwhJaar', 'investering', 'subsidie', 'onderhoud'];
 export const MAX_TYPES = 8;
 
 export function schoonType(t) {
@@ -260,11 +275,15 @@ export function toetsOfferte(o, inst, reken, resNu, dekking) {
   if (offerte) {
     const kwhOff = offerte.jaar.extraKwh;
     if (o.kwhClaim === null && o.scopClaim === null) {
-      c.push({ soort: 'let', tekst: `De offerte noemt geen stroomverbruik. Bij SCOP ${n1(inst.scop)} kost ${n0(Math.min(o.m3Claim, stook))} m³ minder gas ongeveer ${n0(kwhOff)} kWh stroom per jaar (${eu(offerte.jaar.extraStroom)}).` });
+      c.push({ soort: 'let', tekst: `De offerte noemt geen stroomverbruik. Bij SCOP ${n1(effectieveScop(inst))}${inst.stroomVia === 'aanvoer' ? ` (aanvoer ${n0(inst.aanvoer)} °C)` : ''} kost ${n0(Math.min(o.m3Claim, stook))} m³ minder gas ongeveer ${n0(kwhOff)} kWh stroom per jaar (${eu(offerte.jaar.extraStroom)}).` });
     } else {
       const scop = (Math.min(o.m3Claim, stook) * KWH_PER_M3 * inst.rendement / 100) / Math.max(1, kwhOff);
-      c.push({ soort: scop > 4.5 ? 'let' : 'goed', tekst: `Volgens de offerte gebruikt de warmtepomp ${n0(kwhOff)} kWh per jaar; dat is een SCOP van ${n1(scop)}.`
-        + (scop > 4.5 ? ' Dat is hoog voor een huis met radiatoren (aanvoer rond 55 °C); reken liever met 3 tot 4.' : '') });
+      // fix-24: vergelijk met de SCOP die bij jouw aanvoertemperatuur te verwachten is
+      const verwacht = scopUitAanvoer(inst);
+      const hoog = scop > verwacht + 0.5;
+      c.push({ soort: hoog ? 'let' : 'goed', tekst: `Volgens de offerte gebruikt de warmtepomp ${n0(kwhOff)} kWh per jaar; dat is een SCOP van ${n1(scop)}.`
+        + ` Bij jouw aanvoertemperatuur van ${n0(inst.aanvoer)} °C is ongeveer ${n1(verwacht)} te verwachten`
+        + (hoog ? '; de offerte is dus optimistisch.' : scop < verwacht - 0.5 ? '; de offerte rekent voorzichtig.' : ', dus dat klopt.') });
     }
     if (o.euroClaim !== null) {
       const gasEuro = offerte.jaar.gasNu - offerte.jaar.gasNieuw;
@@ -283,7 +302,7 @@ export function toetsOfferte(o, inst, reken, resNu, dekking) {
     const bruto = (o.prijs ?? 0) / o.euroClaim;
     const nettoTvt = Math.max(0, (o.prijs ?? 0) - (o.subsidie ?? 0)) / o.euroClaim;
     const echt = offerte ? offerte.terugverdientijd : eigen.terugverdientijd;
-    const slot = echt === null ? ' Met jouw prijzen, de extra stroom en het onderhoud verdien je hem niet terug.' : ` Met jouw prijzen, de extra stroom en het onderhoud wordt het ${n1(echt)} jaar.`;
+    const slot = echt === null ? ' Met jouw prijzen, de extra stroom en het onderhoud verdien je hem niet terug.' : ` Met jouw prijzen, de extra stroom en het onderhoud wordt het ${echt > 50 ? 'meer dan 50' : n1(echt)} jaar.`;
     if (o.prijs !== null && Math.abs(o.tvtClaim - bruto) < 0.3 && Math.abs(bruto - nettoTvt) >= 0.3) c.push({ soort: 'let', tekst: `De terugverdientijd van ${n1(o.tvtClaim)} jaar is de prijs vóór subsidie gedeeld door de geclaimde besparing. Na subsidie zou het ${n1(nettoTvt)} jaar zijn, maar alleen als die besparing klopt.${slot}` });
     else if (o.prijs !== null && Math.abs(o.tvtClaim - nettoTvt) < 0.3) c.push({ soort: 'goed', tekst: `De terugverdientijd van ${n1(o.tvtClaim)} jaar is de investering na subsidie gedeeld door de geclaimde besparing.${slot}` });
     else c.push({ soort: 'let', tekst: `De offerte noemt een terugverdientijd van ${n1(o.tvtClaim)} jaar.${slot}` });
