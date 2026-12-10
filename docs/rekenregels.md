@@ -1,4 +1,4 @@
-<!-- fix-1, bijgewerkt in fix-5, fix-6, fix-9, fix-12, fix-13, fix-14, fix-15, fix-17, fix-18, fix-21 en fix-22 -->
+<!-- fix-1, bijgewerkt in fix-5, fix-6, fix-9, fix-12, fix-13, fix-14, fix-15, fix-17, fix-18, fix-21, fix-22 en fix-23 -->
 # Rekenregels
 
 Overgenomen uit het eerdere gasdashboard. De app en de scripts volgen deze regels.
@@ -46,7 +46,7 @@ Per dag berekend en per maand opgeteld. Alle onderdelen excl. btw; de btw is een
 - **Bij vast tarief:** dezelfde opbouw (zelfde vaste leveringskosten en netbeheer), maar levering gas = m³ × vast tarief (CBS-gemiddelde of eigen tarief, zie Gasprijs) en levering stroom = kWh × vast vergelijkingstarief van het adres; geen opslag.
 - Tarieven en vaste kosten zijn per adres opgeslagen (in de adreslijst, lokaal of in Firestore).
 
-## Simulatie: hybride warmtepomp (fix-17)
+## Simulatie: hybride warmtepomp (fix-17, offerte toetsen fix-23)
 Tabblad Simulatie. Rekent met de gekozen periode (laatste 12 maanden met gasdata of een kalenderjaar) en de contracten van het adres.
 - **Warm water en koken (basis):** gemiddeld gasverbruik per dag in instelbare maanden (standaard mei t/m juli; eerst binnen de periode, anders alle jaren), of een eigen waarde in m³ per dag.
 - **Gas straks:** per dag stookgas = verbruik − basis (minimaal 0); daarvan besparing% minder m³. Bij dynamisch gas daalt de marktprijskost van die dag naar rato. Energiebelasting en opslag dalen mee; vaste leveringskosten en netbeheer gas blijven (de cv-ketel blijft).
@@ -56,6 +56,13 @@ Tabblad Simulatie. Rekent met de gekozen periode (laatste 12 maanden met gasdata
 - **Per jaar:** totaal over de periode × 365 ÷ dagen met gasdata.
 - **Terugverdientijd:** (investering − subsidie) ÷ (besparing per jaar − extra onderhoud per jaar). Geen terugverdientijd als dat ≤ 0 is.
 - Niet meegenomen: prijsstijgingen, het einde van de salderingsregeling (2027), verandering van de ISDE-subsidie. De instellingen staan alleen in de browser (localStorage), zonder verbruiksdata.
+
+### Offerte toetsen (fix-23)
+Kaart in de warmtepompsimulatie. Velden: merk/type, vermogen (kW), prijs, ISDE, onderhoud per jaar, gasverbruik volgens de offerte, beloofde m³ minder, beloofde € per jaar, terugverdientijd, en (optioneel) stroomverbruik in kWh per jaar of SCOP. Alleen getallen en merk/type, in localStorage; geen naam of adres.
+- **Offerte met jouw prijzen:** besparing% = beloofde m³ ÷ jouw stookgas per jaar (max. 100%), stroom via de genoemde kWh of SCOP (anders de SCOP van de simulatie), prijs/subsidie/onderhoud uit de offerte; verder dezelfde rekenregels als de simulatie.
+- **Jouw simulatie:** besparing% en SCOP uit de simulatie, prijs/subsidie/onderhoud uit de offerte.
+- **Besparing per jaar** in de tabel = gas goedkoper − stroom duurder − onderhoud. Terugverdientijd = (prijs − subsidie) ÷ die besparing.
+- **Controles:** gasverbruik offerte vs. eigen (±10%); beloofde m³ als % van stookgas (>100% fout, >85% let op, gangbaar 60–80%); vermogen: per dag warmtevraag = stookgas × 9,769 × ketelrendement, de warmtepomp levert hooguit vermogen × 24 kWh, dat geeft een bovengrens voor het deel van de verwarming; stroomverbruik niet genoemd, of SCOP > 4,5 (let op); beloofde € vs. doorgerekend (fout als de belofte >15% hoger is en dichter bij alleen de gasbesparing ligt: extra stroom niet meegeteld); onderhoud; terugverdientijd = prijs vóór of na subsidie ÷ beloofde besparing.
 
 ## Simulatie: zonnepanelen (fix-18, uitgebreid in fix-21)
 Tabblad Simulatie, keuze Zonnepanelen. Rekent per dag met stroomdata in de gekozen periode (laatste 12 maanden of een kalenderjaar) en per klokuur.
