@@ -1,3 +1,4 @@
+// fix-27: Offerte toetsen: bij de gas- en stroombedragen in kleine letters de gebruikte prijs per eenheid.
 // fix-26: Offerte toetsen: rijen Minder gaskosten / Extra stroomkosten met uitleg (i); offertekolom uit de prijzen in de offerte.
 // fix-25: weersafhankelijke aanvoer (stooklijn) in de warmtepompsimulatie; COP per dag uit de buitentemperatuur.
 // fix-24: aanvoertemperatuur in de warmtepompsimulatie (SCOP uit aanvoertemperatuur), uitleg en types.
@@ -1496,8 +1497,11 @@ function tekenOfferte(reken, resNu, gas, periode) {
   const rij = (label, claim, a, b, uitleg) => {
     const tr = el('tr'); const td = el('td', label); tr.append(td);
     for (const [v, k] of [[claim], [a], [b, 'totaal']]) {
-      if (v && typeof v === 'object') cel(tr, v.tekst, [v.klasse, k].filter(Boolean).join(' '));
-      else cel(tr, v ?? '—', k);
+      if (v && typeof v === 'object') {
+        const c = el('td', v.tekst, [v.klasse, k].filter(Boolean).join(' '));
+        if (v.sub) { c.append(el('br')); c.append(el('small', v.sub, 'prijs-sub')); } // fix-27: prijs per eenheid
+        tr.append(c);
+      } else cel(tr, v ?? '—', k);
     }
     tbody.append(tr);
     if (uitleg) { // fix-26: info-knop; de uitleg klapt open in een rij eronder
@@ -1519,9 +1523,13 @@ function tekenOfferte(reken, resNu, gas, periode) {
     A ? `${fmt.m3Heel(m3Min(A))}${pctStook(m3Min(A))}` : '—', `${fmt.m3Heel(m3Min(B))}${pctStook(m3Min(B))}`);
   rij('Extra stroom (kWh)', o.kwhClaim !== null ? fmt.m3Heel(o.kwhClaim) : o.scopClaim !== null ? `SCOP ${fmt.jaren(o.scopClaim)}` : nvt,
     A ? fmt.m3Heel(A.jaar.extraKwh) : '—', fmt.m3Heel(B.jaar.extraKwh));
-  rij('Minder gaskosten (€)', oe.gasEuro !== null ? eu(oe.gasEuro) : nietIn('gasprijs'), A ? eu(A.jaar.gasNu - A.jaar.gasNieuw) : '—', eu(B.jaar.gasNu - B.jaar.gasNieuw),
+  // fix-27: prijs per eenheid onder het bedrag
+  const p2 = (v) => `€ ${v.toLocaleString('nl-NL', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const gasCel = (r) => { const m3 = m3Min(r); const e = r.jaar.gasNu - r.jaar.gasNieuw; return { tekst: eu(e), sub: m3 > 0 ? `${p2(e / m3)} per m³` : '' }; };
+  const stroomCel = (r) => ({ tekst: eu(r.jaar.extraStroom), sub: r.jaar.extraKwh > 0 ? `${p2(r.jaar.extraStroom / r.jaar.extraKwh)} per kWh` : '' });
+  rij('Minder gaskosten (€)', oe.gasEuro !== null ? { tekst: eu(oe.gasEuro), sub: `${p2(o.gasprijsClaim)} per m³` } : nietIn('gasprijs'), A ? gasCel(A) : '—', gasCel(B),
     'Wat je per jaar minder aan gas betaalt omdat de warmtepomp een deel van de verwarming overneemt: de bespaarde m³ × de prijs per m³ (leveringsprijs, energiebelasting en btw). De vaste kosten en netbeheer voor gas blijven, want de ketel blijft. In de offertekolom alleen als je de gasprijs uit de offerte invult.');
-  rij('Extra stroomkosten (€)', oe.stroomEuro !== null ? eu(oe.stroomEuro) : nietIn(oe.kwh === null ? 'stroomverbruik' : 'stroomprijs'), A ? eu(A.jaar.extraStroom) : '—', eu(B.jaar.extraStroom),
+  rij('Extra stroomkosten (€)', oe.stroomEuro !== null ? { tekst: eu(oe.stroomEuro), sub: `${p2(o.stroomprijsClaim)} per kWh` } : nietIn(oe.kwh === null ? 'stroomverbruik' : 'stroomprijs'), A ? stroomCel(A) : '—', stroomCel(B),
     'Wat de warmtepomp per jaar aan stroom kost: de extra kWh × de prijs per kWh (alles inbegrepen). Dit gaat van de lagere gaskosten af. In de offertekolom alleen als de offerte het stroomverbruik (of de SCOP) en de stroomprijs noemt.');
   rij('Onderhoud (€)', o.onderhoud === null ? nvt : eu(o.onderhoud), A ? eu(A.jaarBesparing - A.perJaar) : '—', eu(B.jaarBesparing - B.perJaar));
   rij('Besparing per jaar (€)', o.euroClaim === null ? nvt : eu(o.euroClaim), A ? eu(A.perJaar) : '—', eu(B.perJaar),
