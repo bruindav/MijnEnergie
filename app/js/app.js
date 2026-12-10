@@ -1,3 +1,4 @@
+// fix-24: aanvoertemperatuur in de warmtepompsimulatie (SCOP uit aanvoertemperatuur), uitleg en types.
 // fix-23: Simulatie, hybride warmtepomp: kaart Offerte toetsen (offertecijfers naast eigen verbruik en prijzen).
 // fix-20: P1-meter: standen uit Firestore omrekenen naar dagen (aanvullen) en verbruik per uur van één dag tonen.
 // fix-22: zonnepanelen: thuisbatterij(en) kiezen, kaart Thuisbatterij met aantal en types.
@@ -32,7 +33,7 @@ import {
   NETBEHEERDERS, contractenVan, schoonContract, overlap, sorteerContracten, laadNetbeheer, laadLeveranciers, netbeheerPerMaand, MAX_CONTRACTEN, // fix-15
 } from './kosten.js';
 import { schoneSimulatie, referentiePeriodes, simuleer, terugverdienLijn, schoonType, schoneTypes, TYPE_VELDEN, MAX_TYPES,
-  schoneOfferte, offerteIngevuld, maxDekking, toetsOfferte } from './simulatie.js'; // fix-17, fix-23
+  schoneOfferte, offerteIngevuld, maxDekking, toetsOfferte, effectieveScop, scopUitAanvoer } from './simulatie.js'; // fix-17, fix-23, fix-24
 import {
   RICHTINGEN, PROFIELEN, schoneZon, kwp, schoneVariant, schoneVarianten, VARIANT_VELDEN, MAX_VARIANTEN,
   haalInstraling, zonPeriodes, stroomInPeriode, simuleerZon, SEIZOENEN,
@@ -1405,9 +1406,18 @@ async function tekenSimulatie() {
   const nl3 = (v) => fmt.eff(v);
   $('sim-kwh-uitleg').textContent = (inst.stroomVia === 'kwh'
     ? `${fmt.m3Heel(inst.kwhJaar)} kWh per jaar is ${nl3(perKwh)} kWh per bespaarde m³ gas${res.scopEffectief ? ` (komt overeen met SCOP ${fmt.jaren(res.scopEffectief)})` : ''}. `
-    : `Per bespaarde m³ gas gebruikt de warmtepomp ${nl3(perKwh)} kWh stroom (9,77 kWh × ${inst.rendement}% ÷ SCOP ${String(inst.scop).replace('.', ',')}). `)
+    : `Per bespaarde m³ gas gebruikt de warmtepomp ${nl3(perKwh)} kWh stroom (9,77 kWh × ${inst.rendement}% ÷ SCOP ${fmt.jaren(effectieveScop(inst))}). `)
     + (res.gemStroomPrijs === null ? '' : inst.stroomPrijs !== null ? `Stroomprijs: € ${nl3(inst.stroomPrijs)} per kWh (eigen waarde).`
       : `Stroomprijs uit je contracten: gemiddeld € ${nl3(res.gemStroomPrijs)} per kWh (leveringstarief + energiebelasting + btw).`);
+  // fix-24: uitleg aanvoertemperatuur
+  if (inst.stroomVia === 'aanvoer') {
+    const s = scopUitAanvoer(inst);
+    const s55 = scopUitAanvoer({ ...inst, aanvoer: 55 });
+    const kwh55 = s > 0 ? Math.round(100 * (s / s55 - 1)) : 0;
+    $('sim-aanvoer-uitleg').textContent = `Bij ${inst.aanvoer} °C rekent de app met SCOP ${fmt.jaren(s)}`
+      + (inst.aanvoer < 55 ? `; bij 55 °C (SCOP ${fmt.jaren(s55)}) zou de warmtepomp ${kwh55}% meer stroom gebruiken. ` : '. ')
+      + 'Neem de aanvoertemperatuur op een koude dag. De SCOP bij 35 en 55 °C staat op het datablad.';
+  }
   const b = res.basis;
   const maandNaam = (n) => MAANDEN[n - 1];
   $('sim-basis-uitleg').textContent = !b ? `Te weinig gasdata in ${maandNaam(inst.basisVan)} t/m ${maandNaam(inst.basisTot)}; vul een eigen waarde in. Nu telt al je gas als stookgas.`
@@ -1472,7 +1482,7 @@ function tekenOfferte(reken, resNu, gas, periode) {
   laatsteOfferteToets = t;
   const A = t.offerte; const B = t.eigen;
   const eu = (v) => `${v < 0 ? '−' : ''}${fmt.euro(Math.abs(v))}`;
-  const tvt = (r) => (r.terugverdientijd === null ? 'niet terug' : `${fmt.jaren(r.terugverdientijd)} jaar`);
+  const tvt = (r) => (r.terugverdientijd === null ? 'niet terug' : r.terugverdientijd > 50 ? 'meer dan 50 jaar' : `${fmt.jaren(r.terugverdientijd)} jaar`); // fix-24: geen absurde getallen
   const nvt = { tekst: 'niet genoemd', klasse: 'niet' };
   const tbody = $('tabel-offerte').querySelector('tbody'); tbody.replaceChildren();
   const rij = (label, claim, a, b) => {
@@ -1509,7 +1519,7 @@ function tekenTypes(reken, huidig) {
     const tr = el('tr', null, index === null ? 'huidig' : '');
     cel(tr, naam);
     cel(tr, `${fmt.m3Heel(res.jaar.m3Nu - res.jaar.m3Nieuw)} m³ (${sim.besparing}%)`);
-    cel(tr, `${fmt.m3Heel(res.jaar.extraKwh)}${sim.stroomVia === 'scop' ? ` (SCOP ${fmt.jaren(sim.scop)})` : ''}`);
+    cel(tr, `${fmt.m3Heel(res.jaar.extraKwh)}${sim.stroomVia !== 'kwh' ? ` (SCOP ${fmt.jaren(effectieveScop(sim))}${sim.stroomVia === 'aanvoer' ? `, ${sim.aanvoer} °C` : ''})` : ''}`);
     cel(tr, `${res.jaarBesparing < 0 ? '−' : ''}${fmt.euro(Math.abs(res.jaarBesparing))}`, res.jaarBesparing >= 0 ? 'goed' : 'slecht');
     cel(tr, fmt.euro(res.netto));
     cel(tr, res.terugverdientijd === null ? 'niet' : `${fmt.jaren(res.terugverdientijd)} jaar`, 'totaal');
