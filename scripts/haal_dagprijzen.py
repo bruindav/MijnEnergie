@@ -1,14 +1,19 @@
 #!/usr/bin/env python3
+# fix-28: EnergyZero heeft de oude API (api.energyzero.nl/v1/energyprices) uitgezet; die gaf sinds 10-12-2026
+#         alleen nog "400 Bad Request". Nu de nieuwe publieke API (public.api.energyzero.nl/public/v1/prices),
+#         die één dag per verzoek geeft. Lukt geen enkele bron, dan blijft de laatst gepubliceerde reeks staan
+#         (optie --vorige), zodat de app de laatst bekende prijs met datum kan tonen in plaats van "niet beschikbaar".
 # fix-9: haalt de gasprijs per gasdag (06:00-06:00) van de afgelopen weken op, voor het tabblad Gasprijs.
 # Draait in de Pages-workflow (dagelijks en bij elke publicatie) en schrijft een klein JSON-bestand
 # naast de app, zodat de browser niets van een andere site hoeft op te halen (strenge CSP).
-# Bronnen (publiek, zonder sleutel): EnergyZero (usageType 3 = gas, per uur, één prijs per gasdag), met easyEnergy als reserve.
+# Bronnen (publiek, zonder sleutel): EnergyZero (nieuwe publieke API sinds fix-28, één prijs per gasdag), met easyEnergy als reserve.
 # Gecontroleerd 5-12-2026: EnergyZero gaf €0,79/m³ excl. btw bij TTF ~€79/MWh (≈ €0,77/m³), dus kale marktprijs.
 # Faalt nooit hard: zonder bruikbare prijzen wordt er niets geschreven en toont de app "niet beschikbaar".
 #
-# Gebruik: python3 scripts/haal_dagprijzen.py <uitvoerbestand> [dagen]
+# Gebruik: python3 scripts/haal_dagprijzen.py <uitvoerbestand> [dagen] [--vorige <oud bestand>] [--vergelijk]
 import json
 import sys
+import urllib.error
 import urllib.request
 from datetime import datetime, timedelta, timezone
 from statistics import mean
@@ -16,7 +21,7 @@ from zoneinfo import ZoneInfo
 
 AMS = ZoneInfo("Europe/Amsterdam")
 MIN_PRIJS, MAX_PRIJS = 0.02, 5.0  # €/m³ excl. btw; daarbuiten is het vrijwel zeker een fout
-TIMEOUT = 20
+TIMEOUT = 15
 
 
 def haal_json(url):
@@ -45,12 +50,27 @@ def per_gasdag(punten):
     return [{"datum": d, "prijs": round(mean(p), 5)} for d, p in sorted(groepen.items())]
 
 
-def energyzero(van, tot, usage=3):
-    url = ("https://api.energyzero.nl/v1/energyprices"
-           f"?fromDate={van:%Y-%m-%dT%H:%M:%S.000Z}&tillDate={tot:%Y-%m-%dT%H:%M:%S.000Z}"
-           f"&interval=4&usageType={usage}&inclBtw=false")
-    data = haal_json(url)
-    return [(lees_tijd(p["readingDate"]), float(p["price"])) for p in data.get("Prices", [])]
+def energyzero(van, tot):
+    """fix-28: nieuwe API, één gasdag-verzoek per kalenderdag (datum als dd-mm-jjjj, Nederlandse tijd)."""
+    punten, fouten = [], 0
+    dag, eind = van.astimezone(AMS).date(), tot.astimezone(AMS).date()
+    while dag <= eind:
+        url = ("https://public.api.energyzero.nl/public/v1/prices"
+               f"?energyType=ENERGY_TYPE_GAS&date={dag:%d-%m-%Y}&interval=INTERVAL_DAY")
+        try:
+            data = haal_json(url)
+            for p in data.get("base", []):
+                waarde = p.get("price", {}).get("value") if isinstance(p.get("price"), dict) else p.get("price")
+                punten.append((lees_tijd(p["start"]), float(waarde)))
+        except urllib.error.HTTPError as fout:
+            if fout.code != 404:  # 404 = (nog) geen prijs voor die dag, bijvoorbeeld morgen
+                fouten += 1
+        except (urllib.error.URLError, ValueError, KeyError, TypeError):
+            fouten += 1
+        if fouten >= 5 and not punten:
+            raise RuntimeError(f"nieuwe EnergyZero-API geeft herhaald fouten (laatst {dag})")
+        dag += timedelta(days=1)
+    return punten
 
 
 def easyenergy(van, tot):
@@ -96,7 +116,7 @@ def main():
             print(f"{naam}: te weinig bruikbare dagen ({len(reeks)})")
             continue
         resultaat = {
-            "_fix": "fix-9",
+            "_fix": "fix-28",
             "bron": naam,
             "bron_url": site,
             "opgehaald": nu.isoformat(timespec="seconds"),
@@ -108,6 +128,21 @@ def main():
         laatste = reeks[-1]
         print(f"{naam}: {len(reeks)} gasdagen, laatste {laatste['datum']} = {laatste['prijs']} EUR/m3 excl. btw")
         return 0
+    # fix-28: terugval op de laatst gepubliceerde reeks, met een vlag zodat de app het kan melden.
+    vorige = sys.argv[sys.argv.index("--vorige") + 1] if "--vorige" in sys.argv[:-1] else None
+    if vorige:
+        try:
+            with open(vorige, encoding="utf-8") as f:
+                oud = json.load(f)
+            if isinstance(oud.get("dagen"), list) and oud["dagen"]:
+                oud["verouderd"] = True
+                oud["laatste_poging"] = nu.isoformat(timespec="seconds")
+                with open(uit, "w", encoding="utf-8") as f:
+                    json.dump(oud, f, ensure_ascii=False, indent=1)
+                print(f"Geen nieuwe dagprijzen; laatst bekende reeks behouden (tot {oud['dagen'][-1].get('datum')}).")
+                return 0
+        except (OSError, ValueError, AttributeError) as fout:
+            print(f"Vorige reeks onbruikbaar ({type(fout).__name__}: {fout})")
     print("Geen dagprijzen opgehaald; de app toont 'niet beschikbaar'.")
     return 0
 

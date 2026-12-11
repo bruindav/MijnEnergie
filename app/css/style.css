@@ -1,3 +1,4 @@
+/* fix-28: Actuele gasprijs: melding als alleen de laatst bekende (oudere) prijs er is. */
 /* fix-27: prijs per eenheid in kleine letters onder een bedrag in de offertetabel. */
 /* fix-26: Offerte toetsen: uitlegrij onder een tabelrij. */
 /* fix-23: Offerte toetsen: controles met een teken per oordeel. */
@@ -336,3 +337,6 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 #tabel-offerte tr.info-rij td { white-space: normal; text-align: left; font-weight: 400; color: var(--tekst-2); }
 #tabel-offerte td:first-child .info-knop { margin-left: 6px; }
 #tabel-offerte small.prijs-sub { font-size: 0.75rem; font-weight: 400; color: var(--tekst-2); } /* fix-27 */
+
+/* fix-28 */
+#actueel-datum.waarschuwing { color: var(--let-op); font-weight: 600; }

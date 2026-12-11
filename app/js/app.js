@@ -1,3 +1,4 @@
+// fix-28: Actuele gasprijs: ontbreekt de prijs van vandaag, dan duidelijk "laatst bekende prijs" met datum.
 // fix-27: Offerte toetsen: bij de gas- en stroombedragen in kleine letters de gebruikte prijs per eenheid.
 // fix-26: Offerte toetsen: rijen Minder gaskosten / Extra stroomkosten met uitleg (i); offertekolom uit de prijzen in de offerte.
 // fix-25: weersafhankelijke aanvoer (stooklijn) in de warmtepompsimulatie; COP per dag uit de buitentemperatuur.
@@ -851,12 +852,17 @@ function tekenActueel() {
   }
   const totaalVan = (d) => (prijs.tarieven
     ? d.prijs * BTW + prijs.opslag + ebTarief(prijs.tarieven, Number(d.datum.slice(0, 4))) : null);
-  const vandaag = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Amsterdam' });
+  // fix-28: de lopende gasdag (06:00 tot 06:00) is vóór 06:00 nog die van gisteren.
+  const vandaag = new Date(Date.now() - 6 * 3600 * 1000).toLocaleDateString('sv-SE', { timeZone: 'Europe/Amsterdam' });
   const eerder = dp.dagen.filter((d) => d.datum <= vandaag);
   const nu = (eerder.length ? eerder : dp.dagen)[(eerder.length ? eerder : dp.dagen).length - 1];
   const kaal = nu.prijs * BTW;
   const totaal = totaalVan(nu);
-  $('actueel-datum').textContent = `Gasdag ${datumNL(nu.datum)} (06:00 tot 06:00)`;
+  const actueel = nu.datum === vandaag;
+  $('actueel-datum').textContent = actueel
+    ? `Gasdag ${datumNL(nu.datum)} (06:00 tot 06:00)`
+    : `Laatst bekende prijs: gasdag ${datumNL(nu.datum)}. De prijs van vandaag is nog niet opgehaald.`;
+  $('actueel-datum').classList.toggle('waarschuwing', !actueel);
   $('actueel-prijs').textContent = euroM3(kaal);
   $('actueel-totaal').textContent = totaal !== null ? `(${euroM3(totaal)} incl. opslag, energiebelasting en btw)` : '';
   let uitleg = `Het grote bedrag is de kale marktprijs incl. btw. Met ${euroM3(prijs.opslag).replace('/m³', '')} opslag: ${euroM3(kaal + prijs.opslag)}`;
@@ -870,6 +876,7 @@ function tekenActueel() {
     const a = el('a', dp.bron); a.href = dp.bronUrl; a.target = '_blank'; a.rel = 'noopener noreferrer'; bron.append(a);
   } else bron.append(document.createTextNode(dp.bron));
   bron.append(document.createTextNode(dp.opgehaald ? `, opgehaald ${new Date(dp.opgehaald).toLocaleString('nl-NL', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Europe/Amsterdam' })}.` : '.'));
+  if (dp.verouderd) bron.append(document.createTextNode(' Het ophalen van nieuwe prijzen is daarna mislukt; dit zijn de laatst bekende.'));
   const rijen = dp.dagen.map((d) => ({ sleutel: d.datum, kaal: d.prijs * BTW, totaal: totaalVan(d) }));
   const reeksen = [{ veld: 'kaal', label: 'Kale marktprijs', kleur: '--serie-3' }];
   if (totaal !== null) reeksen.unshift({ veld: 'totaal', label: 'Totaalprijs', kleur: '--serie-1' });
