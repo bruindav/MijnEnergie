@@ -1,3 +1,5 @@
+# fix-28: vaker proberen (GitHub start geplande runs soms uren later of slaat ze over) en de laatst
+#         gepubliceerde gasprijzen bewaren als het ophalen mislukt.
 # fix-16: fixnummer (hoogste fix-N in de geschiedenis van main) in de voettekst.
 # fix-9: dagelijks opnieuw publiceren met de actuele gasprijs (data/dagprijzen.json).
 # fix-4: versiestempel tegen oude browsercaches.
@@ -11,6 +13,8 @@ on:
   workflow_dispatch:
   schedule:
     - cron: '20 5 * * *'   # dagelijks rond 06:20/07:20 Nederlandse tijd, na de start van de gasdag
+    - cron: '40 9 * * *'   # fix-28: extra poging later op de ochtend
+    - cron: '10 17 * * *'  # fix-28: 's avonds, dan is de prijs voor morgen meestal ook bekend
 
 permissions:
   contents: read
@@ -31,14 +35,17 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-      - uses: actions/configure-pages@v5
+      - id: pages
+        uses: actions/configure-pages@v5
       - name: Versie stempelen
         run: |
           cp -r app _site
           FIX="$(git log --format='%s %b' | grep -oE 'fix-[0-9]+' | sort -t- -k2 -n | tail -1 || true)"
           scripts/versie_stempel.sh _site "$(date -u +%Y%m%d)-${GITHUB_SHA::7}" "${FIX:-onbekend}"
       - name: Actuele gasprijs ophalen
-        run: python3 scripts/haal_dagprijzen.py _site/data/dagprijzen.json 60
+        run: |
+          curl -sfL -m 20 "${{ steps.pages.outputs.base_url }}/data/dagprijzen.json" -o /tmp/vorige-dagprijzen.json || true
+          python3 scripts/haal_dagprijzen.py _site/data/dagprijzen.json 60 --vorige /tmp/vorige-dagprijzen.json
       - uses: actions/upload-pages-artifact@v3
         with:
           path: _site

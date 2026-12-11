@@ -1,3 +1,4 @@
+// fix-28: geeft ook door of de reeks verouderd is (ophalen mislukt, laatst bekende reeks behouden).
 // fix-9: rekenregels voor het tabblad Gasprijs (zie docs/rekenregels.md, "Kosten en prijzen").
 // Tarieven komen uit app/data/publiek (CBS, energiebelasting); de actuele dagprijs uit data/dagprijzen.json,
 // dat de publicatie-workflow dagelijks ophaalt. Alles van het eigen domein, dus binnen de CSP.
@@ -106,7 +107,7 @@ export async function laadDagprijzen() {
       .sort((a, b) => a.datum.localeCompare(b.datum));
     if (!dagen.length) return null;
     const bronUrl = /^https:\/\/[a-z0-9.-]+\/?$/i.test(j.bron_url || '') ? j.bron_url : null;
-    return { bron: String(j.bron || 'onbekend').slice(0, 40), bronUrl, opgehaald: j.opgehaald, dagen };
+    return { bron: String(j.bron || 'onbekend').slice(0, 40), bronUrl, opgehaald: j.opgehaald, verouderd: j.verouderd === true, dagen };
   } catch {
     return null;
   }
