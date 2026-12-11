@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# fix-29: haalt ook de stroomprijs per uur op (gisteren, vandaag, morgen) voor "Actuele stroomprijs" (optie --stroom).
 # fix-28: EnergyZero heeft de oude API (api.energyzero.nl/v1/energyprices) uitgezet; die gaf sinds 10-12-2026
 #         alleen nog "400 Bad Request". Nu de nieuwe publieke API (public.api.energyzero.nl/public/v1/prices),
 #         die één dag per verzoek geeft. Lukt geen enkele bron, dan blijft de laatst gepubliceerde reeks staan
@@ -11,6 +12,7 @@
 # Faalt nooit hard: zonder bruikbare prijzen wordt er niets geschreven en toont de app "niet beschikbaar".
 #
 # Gebruik: python3 scripts/haal_dagprijzen.py <uitvoerbestand> [dagen] [--vorige <oud bestand>] [--vergelijk]
+#         [--stroom <uitvoerbestand stroom> [--stroom-vorige <oud bestand>]]
 import json
 import sys
 import urllib.error
@@ -81,6 +83,61 @@ def easyenergy(van, tot):
     return [(lees_tijd(p["Timestamp"]), float(p["TariffUsage"])) for p in data]
 
 
+def stroom_energyzero(dagen):
+    """fix-29: kale stroomprijs per uur (EUR/kWh excl. btw) voor de gegeven Nederlandse kalenderdagen."""
+    uren = {}
+    for dag in dagen:
+        url = ("https://public.api.energyzero.nl/public/v1/prices"
+               f"?energyType=ENERGY_TYPE_ELECTRICITY&date={dag:%d-%m-%Y}&interval=INTERVAL_HOUR")
+        try:
+            data = haal_json(url)
+        except urllib.error.HTTPError as fout:
+            if fout.code == 404:  # morgen is vóór ±13:00 nog niet bekend
+                continue
+            raise
+        for p in data.get("base", []):
+            waarde = p.get("price", {}).get("value") if isinstance(p.get("price"), dict) else p.get("price")
+            prijs = float(waarde)
+            if -2.0 <= prijs <= 5.0:  # negatieve prijzen komen echt voor
+                t = lees_tijd(p["start"]).astimezone(timezone.utc)
+                uren[t.isoformat(timespec="minutes").replace("+00:00", "Z")] = round(prijs, 5)
+    return [{"start": k, "prijs": v} for k, v in sorted(uren.items())]
+
+
+def schrijf_stroom(uit, vorige, nu):
+    """fix-29: schrijft de stroomprijzen; mislukt het, dan de laatst gepubliceerde reeks met verouderd=true."""
+    vandaag = nu.astimezone(AMS).date()
+    try:
+        uren = stroom_energyzero([vandaag - timedelta(days=1), vandaag, vandaag + timedelta(days=1)])
+        if len(uren) < 12:
+            raise ValueError(f"te weinig uren ({len(uren)})")
+        resultaat = {
+            "_fix": "fix-29", "bron": "EnergyZero", "bron_url": "https://www.energyzero.nl/",
+            "opgehaald": nu.isoformat(timespec="seconds"),
+            "eenheid": "EUR per kWh, excl. btw, kale marktprijs per uur (starttijd in UTC)",
+            "uren": uren,
+        }
+        print(f"Stroom: {len(uren)} uren, laatste {uren[-1]['start']} = {uren[-1]['prijs']} EUR/kWh excl. btw")
+    except Exception as fout:  # netwerk, formaat
+        print(f"Stroom: mislukt ({type(fout).__name__}: {fout})")
+        try:
+            with open(vorige, encoding="utf-8") as f:
+                resultaat = json.load(f)
+            if not (isinstance(resultaat.get("uren"), list) and resultaat["uren"]):
+                return
+            resultaat["verouderd"] = True
+            resultaat["laatste_poging"] = nu.isoformat(timespec="seconds")
+            print("Stroom: laatst bekende reeks behouden.")
+        except (OSError, ValueError, AttributeError, TypeError):
+            return
+    with open(uit, "w", encoding="utf-8") as f:
+        json.dump(resultaat, f, ensure_ascii=False, indent=1)
+
+
+def optie(naam):
+    return sys.argv[sys.argv.index(naam) + 1] if naam in sys.argv[:-1] else None
+
+
 BRONNEN = [
     ("EnergyZero", "https://www.energyzero.nl/", energyzero),
     ("easyEnergy", "https://www.easyenergy.com/", easyenergy),
@@ -98,6 +155,11 @@ def main():
     tot = (nu + timedelta(days=2)).replace(hour=0, minute=0, second=0, microsecond=0)
 
     if "--vergelijk" in sys.argv:  # controle: toon wat elke bron geeft, schrijft niets
+        try:  # fix-29
+            v = stroom_energyzero([nu.astimezone(AMS).date()])
+            print("Stroom EnergyZero", ", ".join(f"{u['start'][11:16]}={u['prijs']:.3f}" for u in v[:8]), f"... ({len(v)} uren)")
+        except Exception as fout:
+            print(f"Stroom EnergyZero: mislukt ({type(fout).__name__}: {fout})")
         for naam, _, haal in BRONNEN:
             try:
                 reeks = per_gasdag(haal(van, tot))
@@ -105,6 +167,9 @@ def main():
             except Exception as fout:
                 print(f"{naam}: mislukt ({type(fout).__name__}: {fout})")
         return 0
+
+    if optie("--stroom"):  # fix-29
+        schrijf_stroom(optie("--stroom"), optie("--stroom-vorige") or "", nu)
 
     for naam, site, haal in BRONNEN:
         try:
@@ -129,7 +194,7 @@ def main():
         print(f"{naam}: {len(reeks)} gasdagen, laatste {laatste['datum']} = {laatste['prijs']} EUR/m3 excl. btw")
         return 0
     # fix-28: terugval op de laatst gepubliceerde reeks, met een vlag zodat de app het kan melden.
-    vorige = sys.argv[sys.argv.index("--vorige") + 1] if "--vorige" in sys.argv[:-1] else None
+    vorige = optie("--vorige")
     if vorige:
         try:
             with open(vorige, encoding="utf-8") as f:

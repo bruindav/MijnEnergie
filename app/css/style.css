@@ -1,3 +1,4 @@
+/* fix-29: Actuele stroomprijs: staven per uur. */
 /* fix-28: Actuele gasprijs: melding als alleen de laatst bekende (oudere) prijs er is. */
 /* fix-27: prijs per eenheid in kleine letters onder een bedrag in de offertetabel. */
 /* fix-26: Offerte toetsen: uitlegrij onder een tabelrij. */
@@ -340,3 +341,11 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* fix-28 */
 #actueel-datum.waarschuwing { color: var(--let-op); font-weight: 600; }
+
+/* fix-29 */
+.stroom-staaf { fill: var(--serie-1); opacity: .55; }
+.stroom-nu { fill: var(--serie-2); }
+.stroom-neg { fill: var(--serie-3); }
+.dag-scheiding { stroke: var(--raster); stroke-dasharray: 3 3; }
+.sw-s2 { background: var(--serie-2); }
+#stroom-datum.waarschuwing { color: var(--let-op); font-weight: 600; }

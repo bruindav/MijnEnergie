@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- fix-29: Help noemt de actuele stroomprijs; tabblad heet nu Prijzen. -->
 <!-- fix-25: Help noemt vaste of weersafhankelijke aanvoer. -->
 <!-- fix-24: Help noemt de aanvoertemperatuur. -->
 <!-- fix-23: Help noemt Offerte toetsen bij de hybride warmtepomp. -->
@@ -35,7 +36,7 @@
       <li><a href="#adressen">Adressen</a></li>
       <li><a href="#verbruik">Verbruik</a></li>
       <li><a href="#kosten">Kosten</a></li>
-      <li><a href="#gasprijs">Gasprijs</a></li>
+      <li><a href="#gasprijs">Prijzen</a></li>
       <li><a href="#simulatie">Simulatie</a></li>
       <li><a href="#p1">P1-meter</a></li>
       <li><a href="#opslag">Opslag en backup</a></li>
@@ -94,8 +95,9 @@
   </section>
 
   <section class="card" id="gasprijs">
-    <h2>Gasprijs</h2>
-    <p><b>Actuele gasprijs</b>: de dynamische gasprijs van vandaag en de afgelopen weken. Die wordt elke ochtend vroeg bijgewerkt, na de start van de gasdag om 6:00 uur.</p>
+    <h2>Prijzen</h2>
+    <p><b>Actuele gasprijs</b>: de dynamische gasprijs van vandaag en de afgelopen weken. Die wordt een paar keer per dag bijgewerkt. Lukt dat niet, dan zie je de laatst bekende prijs met de datum erbij.</p>
+    <p><b>Actuele stroomprijs</b>: de dynamische stroomprijs van dit uur, met alle uren van gisteren, vandaag en (vanaf de middag) morgen. Het grote bedrag is de kale marktprijs incl. btw; daaronder de totaalprijs met jouw opslag en energiebelasting.</p>
     <p>Daaronder zie je, als je uurdata met kosten hebt ingeladen, wat je gemiddeld per m³ betaalde, per dag, maand of jaar, en hoeveel je hebt gewonnen of verloren ten opzichte van een vast contract.</p>
     <ul>
       <li><b>Leveringstarief</b> of <b>totaalprijs</b>: zonder of met energiebelasting. Alle bedragen zijn incl. btw.</li>
@@ -143,7 +145,7 @@
     <dl>
       <dt>Er staan geen temperaturen bij mijn verbruik</dt><dd>Vul bij je adres een plaats of postcode in en kies <b>Gegevens → Temperaturen opnieuw ophalen</b>. De temperatuur van gisteren en vandaag is soms nog niet beschikbaar.</dd>
       <dt>Mijn bestand wordt niet herkend</dt><dd>Controleer of het een .xlsx- of .csv-bestand is met een datum (en eventueel tijd) per regel. Lukt het niet, laat dan weten van welke leverancier het bestand komt.</dd>
-      <dt>Ik zie geen kosten</dt><dd>Leg eerst een contract vast onder <b>Kosten → Contracten</b>. Bij Gasprijs zijn uurdata met marktprijs nodig; meterstanden hebben geen kosten.</dd>
+      <dt>Ik zie geen kosten</dt><dd>Leg eerst een contract vast onder <b>Kosten → Contracten</b>. Bij Prijzen zijn uurdata met marktprijs nodig; meterstanden hebben geen kosten.</dd>
       <dt>Welke versie heb ik?</dt><dd>Onderaan elke pagina staat het fixnummer en de versie. Zie je een oude versie, vernieuw dan de pagina.</dd>
     </dl>
     <p>Een vraag, idee of fout? Geef een reactie bij MijnEnergie in het <a href="https://bruindav.github.io/DigidaveStore/" target="_blank" rel="noopener">DigidaveStore-overzicht</a>.</p>

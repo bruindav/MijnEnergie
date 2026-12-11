@@ -1,3 +1,4 @@
+// fix-29: kaart Actuele stroomprijs (per uur, huidig uur, totaal met opslag en energiebelasting).
 // fix-28: Actuele gasprijs: ontbreekt de prijs van vandaag, dan duidelijk "laatst bekende prijs" met datum.
 // fix-27: Offerte toetsen: bij de gas- en stroombedragen in kleine letters de gebruikte prijs per eenheid.
 // fix-26: Offerte toetsen: rijen Minder gaskosten / Extra stroomkosten met uitleg (i); offertekolom uit de prijzen in de offerte.
@@ -30,8 +31,8 @@ import { standenNaarDagen } from './meterstanden.js';
 import { leesImportBestand, voegSamen } from './import.js';
 import { vulTemperaturenAan, LOCATIE, zoekLocatie } from './temperatuur.js';
 import { perPeriode, kerncijfers, standaardKernjaar, maandOverJaren, volleJaren, MIN_DAGEN_MAAND } from './bereken.js';
-import { periodeGrafiek, maandLijnen, spreiding, jaarKleur, fmt, zetDrager, prijsLijnen, voordeelStaven, fmtM3Prijs, periodeLabel, kostenStaven, simulatieStaven, terugverdienGrafiek, zonStaven, uurStaven } from './grafieken.js';
-import { laadTarieven, laadDagprijzen, prijsPerPeriode, ebTarief, STANDAARD_OPSLAG, BTW } from './gasprijs.js';
+import { periodeGrafiek, maandLijnen, spreiding, jaarKleur, fmt, zetDrager, prijsLijnen, voordeelStaven, fmtM3Prijs, periodeLabel, kostenStaven, simulatieStaven, terugverdienGrafiek, zonStaven, uurStaven, stroomUurStaven } from './grafieken.js';
+import { laadTarieven, laadDagprijzen, prijsPerPeriode, ebTarief, STANDAARD_OPSLAG, BTW, laadStroomprijzen, laadEbStroom, STANDAARD_OPSLAG_STROOM } from './gasprijs.js';
 import {
   ONDERDELEN, kostenPerMaand, laadStroomTarieven, schoneKosten, // fix-14
   NETBEHEERDERS, contractenVan, schoonContract, overlap, sorteerContracten, laadNetbeheer, laadLeveranciers, netbeheerPerMaand, MAX_CONTRACTEN, // fix-15
@@ -811,6 +812,7 @@ const prijs = {
   soort: 'levering', vast: 'cbs', eigen: 1.25, opslag: STANDAARD_OPSLAG,
   periode: 'maand', periodeJaar: null, jaar: null,
   tarieven: null, dagprijzen: undefined, fout: null,
+  opslagStroom: STANDAARD_OPSLAG_STROOM, stroomprijzen: undefined, ebStroom: undefined, // fix-29
 };
 function laadPrijsInstellingen() {
   try {
@@ -819,9 +821,11 @@ function laadPrijsInstellingen() {
     if (['cbs', 'eigen'].includes(p.vast)) prijs.vast = p.vast;
     if (Number.isFinite(p.eigen) && p.eigen >= 0 && p.eigen <= 5) prijs.eigen = p.eigen;
     if (Number.isFinite(p.opslag) && p.opslag >= 0 && p.opslag <= 2) prijs.opslag = p.opslag;
+    if (Number.isFinite(p.opslagStroom) && p.opslagStroom >= 0 && p.opslagStroom <= 1) prijs.opslagStroom = p.opslagStroom;
   } catch { /* geen of ongeldige instellingen: standaardwaarden */ }
   $('in-eigen-tarief').value = prijs.eigen;
   $('in-opslag').value = prijs.opslag;
+  $('in-opslag-stroom').value = prijs.opslagStroom;
   $('kies-vast').value = prijs.vast;
   $('blok-eigen').hidden = prijs.vast !== 'eigen';
   for (const b of $('kies-prijssoort').querySelectorAll('button')) {
@@ -830,7 +834,7 @@ function laadPrijsInstellingen() {
 }
 function bewaarPrijsInstellingen() {
   try {
-    localStorage.setItem(PRIJS_SLEUTEL, JSON.stringify({ soort: prijs.soort, vast: prijs.vast, eigen: prijs.eigen, opslag: prijs.opslag }));
+    localStorage.setItem(PRIJS_SLEUTEL, JSON.stringify({ soort: prijs.soort, vast: prijs.vast, eigen: prijs.eigen, opslag: prijs.opslag, opslagStroom: prijs.opslagStroom }));
   } catch { /* privémodus: instellingen gelden dan alleen voor deze sessie */ }
 }
 const prijsInstellingen = () => ({ opslag: prijs.opslag, totaal: prijs.soort === 'totaal', vast: prijs.vast === 'cbs' ? 'cbs' : prijs.eigen });
@@ -891,14 +895,84 @@ function tekenActueel() {
   });
 }
 
+// fix-29: actuele stroomprijs. Kaal = marktprijs × btw; totaal = kaal + opslag + energiebelasting (alles incl. btw).
+const euroKwh = (v) => `€ ${v.toLocaleString('nl-NL', { minimumFractionDigits: 3, maximumFractionDigits: 3 })}/kWh`;
+function tekenStroomActueel() {
+  const sp = prijs.stroomprijzen;
+  if (!sp) {
+    $('stroom-datum').textContent = 'Nog niet beschikbaar';
+    $('stroom-prijs').textContent = '—';
+    $('stroom-totaal').textContent = '';
+    $('stroom-uitleg').textContent = 'De stroomprijzen per uur worden een paar keer per dag opgehaald bij het publiceren van de app.';
+    $('stroom-bron').replaceChildren();
+    $('legenda-stroomprijs').hidden = true;
+    d3.select('#grafiek-stroomprijs').selectAll('*').remove();
+    return;
+  }
+  const AMS = { timeZone: 'Europe/Amsterdam' };
+  const dagVan = (d) => d.toLocaleDateString('sv-SE', AMS);
+  const uurVan = (d) => Number(d.toLocaleString('nl-NL', { ...AMS, hour: 'numeric', hourCycle: 'h23' }));
+  const totaalVan = (u) => (prijs.ebStroom ? u.prijs * BTW + prijs.opslagStroom + prijs.ebStroom(Number(dagVan(u.start).slice(0, 4))) : null);
+  const nuMs = Date.now();
+  const nu = sp.uren.find((u) => u.start.getTime() <= nuMs && nuMs < u.start.getTime() + 3600 * 1000);
+  const laatste = nu || [...sp.uren].reverse().find((u) => u.start.getTime() <= nuMs) || sp.uren[sp.uren.length - 1];
+  const kaal = laatste.prijs * BTW;
+  const totaal = totaalVan(laatste);
+  const uurTekst = (u) => `${uurVan(u.start)}:00 tot ${(uurVan(u.start) + 1) % 24}:00`;
+  $('stroom-datum').textContent = nu
+    ? `Nu, ${uurTekst(nu)} (${datumNL(dagVan(nu.start))})`
+    : `Laatst bekende prijs: ${datumNL(dagVan(laatste.start))}, ${uurTekst(laatste)}. De prijs van dit uur is nog niet opgehaald.`;
+  $('stroom-datum').classList.toggle('waarschuwing', !nu);
+  $('stroom-prijs').textContent = euroKwh(kaal);
+  $('stroom-totaal').textContent = totaal !== null ? `(${euroKwh(totaal)} incl. opslag, energiebelasting en btw)` : '';
+  // vandaag: goedkoopste en duurste uur
+  const vandaag = dagVan(new Date());
+  const urenVandaag = sp.uren.filter((u) => dagVan(u.start) === vandaag);
+  let uitleg = 'Het grote bedrag is de kale marktprijs incl. btw.';
+  if (urenVandaag.length) {
+    const min = urenVandaag.reduce((a, b) => (b.prijs < a.prijs ? b : a));
+    const max = urenVandaag.reduce((a, b) => (b.prijs > a.prijs ? b : a));
+    uitleg += ` Vandaag het goedkoopst om ${uurVan(min.start)}:00 (${euroKwh(min.prijs * BTW)}), het duurst om ${uurVan(max.start)}:00 (${euroKwh(max.prijs * BTW)}).`;
+  }
+  if (totaal !== null) uitleg += ` Energiebelasting ${dagVan(laatste.start).slice(0, 4)}: ${euroKwh(prijs.ebStroom(Number(dagVan(laatste.start).slice(0, 4))))}; netbeheer en vaste kosten zitten er niet in.`;
+  $('stroom-uitleg').textContent = uitleg;
+  const bron = $('stroom-bron');
+  bron.replaceChildren(document.createTextNode('Bron: '));
+  if (sp.bronUrl) {
+    const a = el('a', sp.bron); a.href = sp.bronUrl; a.target = '_blank'; a.rel = 'noopener noreferrer'; bron.append(a);
+  } else bron.append(document.createTextNode(sp.bron));
+  bron.append(document.createTextNode(sp.opgehaald ? `, opgehaald ${new Date(sp.opgehaald).toLocaleString('nl-NL', { dateStyle: 'medium', timeStyle: 'short', ...AMS })}.` : '.'));
+  if (sp.verouderd) bron.append(document.createTextNode(' Het ophalen van nieuwe prijzen is daarna mislukt; dit zijn de laatst bekende.'));
+  // grafiek: vandaag en (als bekend) morgen, anders de laatste 24 uur die er zijn
+  let toon = sp.uren.filter((u) => dagVan(u.start) >= vandaag);
+  if (toon.length < 12) toon = sp.uren.slice(-24);
+  const dagNaam = (d) => d.toLocaleDateString('nl-NL', { ...AMS, weekday: 'long', day: 'numeric', month: 'short' });
+  const rijen = toon.map((u) => ({
+    sleutel: u.start.toISOString(), uur: uurVan(u.start), dagLabel: dagNaam(u.start),
+    waarde: u.prijs * BTW, totaal: totaalVan(u), nu: u === nu,
+  }));
+  $('legenda-stroomprijs').hidden = false;
+  stroomUurStaven($('grafiek-stroomprijs'), rijen, {
+    label: 'Stroomprijs per uur, vandaag en morgen: kale marktprijs incl. btw',
+    tipRegels: (r) => [
+      [`${r.dagLabel}, ${r.uur}:00 tot ${(r.uur + 1) % 24}:00`],
+      ['Kale marktprijs', euroKwh(r.waarde)],
+      ...(r.totaal !== null ? [['Totaalprijs', euroKwh(r.totaal)]] : []),
+    ],
+  });
+}
+
 async function tekenGasprijs() {
   if ($('paneel-gasprijs').hidden || typeof d3 === 'undefined') return;
   if (!prijs.tarieven && !prijs.fout) {
     try { prijs.tarieven = await laadTarieven(); } catch (f) { prijs.fout = f.message; }
   }
   if (prijs.dagprijzen === undefined) prijs.dagprijzen = await laadDagprijzen();
+  if (prijs.stroomprijzen === undefined) prijs.stroomprijzen = await laadStroomprijzen();
+  if (prijs.ebStroom === undefined) { try { prijs.ebStroom = await laadEbStroom(); } catch { prijs.ebStroom = null; } }
   if ($('paneel-gasprijs').hidden) return;
   tekenActueel();
+  tekenStroomActueel();
 
   const dagen = naarWeergave('gas', staat.data.gas.rijen).filter((d) => d.euro !== null && d.euro !== undefined && d.m3 > 0);
   const metData = dagen.length > 0 && prijs.tarieven;
@@ -1004,6 +1078,7 @@ function koppelGasprijs() {
   });
   getalVeld('in-eigen-tarief', 'eigen', 5);
   getalVeld('in-opslag', 'opslag', 2);
+  getalVeld('in-opslag-stroom', 'opslagStroom', 1);
   $('kies-prijsjaar').addEventListener('change', (e) => { prijs.jaar = e.target.value === '' ? '' : Number(e.target.value); tekenGasprijs(); });
   $('kies-prijsperiodejaar').addEventListener('change', (e) => { prijs.periodeJaar = e.target.value === '' ? '' : Number(e.target.value); tekenGasprijs(); });
 }

@@ -1,3 +1,4 @@
+// fix-29: actuele stroomprijs per uur (data/stroomprijzen.json) en energiebelasting stroom.
 // fix-28: geeft ook door of de reeks verouderd is (ophalen mislukt, laatst bekende reeks behouden).
 // fix-9: rekenregels voor het tabblad Gasprijs (zie docs/rekenregels.md, "Kosten en prijzen").
 // Tarieven komen uit app/data/publiek (CBS, energiebelasting); de actuele dagprijs uit data/dagprijzen.json,
@@ -6,6 +7,7 @@ import { splitsRegel, getal } from './data.js';
 
 export const STANDAARD_OPSLAG = 0.13; // €/m³ incl. btw, inkoopvergoeding van een dynamisch contract
 export const BTW = 1.21;
+export const STANDAARD_OPSLAG_STROOM = 0.02; // fix-29: €/kWh incl. btw, gangbare inkoopvergoeding dynamisch stroom
 
 /** Leest een kleine CSV met # commentaarregels tot een lijst objecten. */
 function leesTabel(tekst) {
@@ -111,4 +113,34 @@ export async function laadDagprijzen() {
   } catch {
     return null;
   }
+}
+
+/** fix-29: actuele stroomprijzen per uur (kale marktprijs excl. btw), of null als het bestand er (nog) niet is. */
+export async function laadStroomprijzen() {
+  try {
+    const r = await fetch('data/stroomprijzen.json', { cache: 'no-cache' });
+    if (!r.ok) return null;
+    const j = await r.json();
+    const uren = (Array.isArray(j.uren) ? j.uren : [])
+      .map((u) => ({ start: new Date(u.start), prijs: u.prijs }))
+      .filter((u) => !Number.isNaN(u.start.getTime()) && Number.isFinite(u.prijs) && u.prijs > -2 && u.prijs < 5)
+      .sort((a, b) => a.start - b.start);
+    if (!uren.length) return null;
+    const bronUrl = /^https:\/\/[a-z0-9.-]+\/?$/i.test(j.bron_url || '') ? j.bron_url : null;
+    return { bron: String(j.bron || 'onbekend').slice(0, 40), bronUrl, opgehaald: j.opgehaald, verouderd: j.verouderd === true, uren };
+  } catch {
+    return null;
+  }
+}
+
+/** fix-29: energiebelasting stroom per kWh incl. btw per jaar (eerste schijf). */
+export async function laadEbStroom() {
+  const rijen = leesTabel(await haalTekst('data/publiek/energiebelasting_stroom.csv'))
+    .map((r) => ({ jaar: Number(r.jaar), tarief: getal(r.eb_kwh_incl_btw) }))
+    .filter((r) => Number.isInteger(r.jaar) && r.tarief !== null)
+    .sort((a, b) => a.jaar - b.jaar);
+  if (!rijen.length) throw new Error('Energiebelasting stroom ontbreekt.');
+  const eb = new Map(rijen.map((r) => [r.jaar, r.tarief]));
+  const laatste = rijen[rijen.length - 1];
+  return (jaar) => eb.get(jaar) ?? (jaar > laatste.jaar ? laatste.tarief : rijen[0].tarief);
 }
