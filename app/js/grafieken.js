@@ -1,3 +1,4 @@
+// fix-29: stroomprijs per uur (staven, huidig uur gemarkeerd, negatieve prijzen omlaag).
 // fix-22: zonStaven toont ook laden en ontladen van een thuisbatterij.
 // fix-20: staven per uur voor één dag uit de P1-meter (afname omhoog, teruglevering omlaag).
 // fix-18: kosten simulatie warmtepomp gesplitst in gas en stroom (kleur); gestapelde staven voor zonnepanelen (van het net, direct gebruikt, teruggeleverd) per uur of per maand.
@@ -647,5 +648,52 @@ export function uurStaven(container, rijen, { eenheid, klasse, label, titel, min
       if (heeftMin && r.min !== null) regels.push([minLabel, `${getal(r.min)} ${eenheid}`]);
       toonTip(event, regels);
     })
+    .on('mouseleave', () => { markering.style('opacity', 0); verbergTip(); });
+}
+
+/**
+ * fix-29: stroomprijs per uur. rijen: [{ sleutel, uur, dagLabel, waarde, nu }]; waarde in €/kWh.
+ * Het huidige uur krijgt een eigen kleur; bij een dagwissel staat de dag onder de as.
+ */
+export function stroomUurStaven(container, rijen, { label, tipRegels }) {
+  const root = d3.select(container);
+  root.selectAll('*').remove();
+  if (!rijen.length) { leeg(container, 'Geen stroomprijzen beschikbaar.'); return; }
+  const { breedte } = maat(container);
+  const h = 210;
+  const m = { l: 52, r: 12, t: 16, b: 40 };
+  const svg = root.append('svg').attr('viewBox', `0 0 ${breedte} ${h}`).attr('width', '100%')
+    .attr('role', 'img').attr('aria-label', label);
+  const x = d3.scaleBand().domain(rijen.map((r) => r.sleutel)).range([m.l, breedte - m.r]).paddingInner(0.15);
+  const laag = Math.min(0, d3.min(rijen, (r) => r.waarde));
+  const hoog = Math.max(0.05, d3.max(rijen, (r) => r.waarde));
+  const y = d3.scaleLinear().domain([laag, hoog]).nice().range([h - m.b, m.t]);
+  const euro = nl.format(',.2f');
+  svg.append('g').attr('class', 'as as-y').attr('transform', `translate(${m.l},0)`)
+    .call(d3.axisLeft(y).ticks(5).tickSize(-(breedte - m.l - m.r)).tickFormat((v) => `€ ${euro(v)}`))
+    .call((g) => g.select('.domain').remove());
+  svg.append('text').attr('class', 'as-titel').attr('x', m.l).attr('y', m.t - 5).text('€ per kWh, per uur');
+  const nul = y(0);
+  svg.append('g').selectAll('rect').data(rijen).join('rect')
+    .attr('class', (r) => (r.nu ? 'stroom-nu' : (r.waarde < 0 ? 'stroom-neg' : 'stroom-staaf')))
+    .attr('x', (r) => x(r.sleutel)).attr('width', x.bandwidth())
+    .attr('y', (r) => (r.waarde >= 0 ? y(r.waarde) : nul))
+    .attr('height', (r) => Math.max(1, Math.abs(y(r.waarde) - nul)));
+  svg.append('g').attr('class', 'as as-x').attr('transform', `translate(0,${h - m.b})`)
+    .call(d3.axisBottom(x).tickValues(rijen.filter((r) => r.uur % (x.step() < 12 ? 6 : 3) === 0).map((r) => r.sleutel))
+      .tickFormat((k) => `${rijen.find((r) => r.sleutel === k).uur}:00`).tickSizeOuter(0))
+    .call((g) => g.select('.domain').remove());
+  // dagnaam onder het eerste uur van elke dag, met een scheidingslijn
+  for (const r of rijen.filter((q, i) => i === 0 || q.dagLabel !== rijen[i - 1].dagLabel)) {
+    const xs = x(r.sleutel) - (x.step() * x.paddingInner()) / 2;
+    if (r !== rijen[0]) svg.append('line').attr('class', 'dag-scheiding').attr('x1', xs).attr('x2', xs).attr('y1', m.t).attr('y2', h - m.b + 30);
+    svg.append('text').attr('class', 'as-titel').attr('x', xs + 4).attr('y', h - 6).text(r.dagLabel);
+  }
+  const markering = svg.append('rect').attr('class', 'hover-kolom').attr('y', m.t)
+    .attr('height', h - m.t - m.b).attr('width', x.bandwidth()).style('opacity', 0);
+  svg.append('g').selectAll('rect').data(rijen).join('rect').attr('class', 'raak')
+    .attr('x', (r) => x(r.sleutel) - (x.step() * x.paddingInner()) / 2).attr('width', x.step())
+    .attr('y', m.t).attr('height', h - m.t - m.b)
+    .on('mousemove', (event, r) => { markering.attr('x', x(r.sleutel)).style('opacity', 1); toonTip(event, tipRegels(r)); })
     .on('mouseleave', () => { markering.style('opacity', 0); verbergTip(); });
 }

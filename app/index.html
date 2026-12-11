@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- fix-29: kaart Actuele stroomprijs (per uur) op het tabblad Prijzen (voorheen Gasprijs). -->
 <!-- fix-27: Offerte toetsen: prijs per eenheid onder de gas- en stroombedragen (in app.js). -->
 <!-- fix-26: Offerte toetsen: gas- en stroomprijs uit de offerte, duidelijkere rijen met uitleg (i). -->
 <!-- fix-25: Simulatie, hybride warmtepomp: vaste of weersafhankelijke aanvoer (stooklijn); COP per dag uit de buitentemperatuur. -->
@@ -59,7 +60,7 @@
   <nav class="tabs" role="tablist" aria-label="Onderdelen">
     <button type="button" role="tab" id="tab-verbruik" aria-controls="paneel-verbruik" aria-selected="true">Verbruik</button>
     <button type="button" role="tab" id="tab-kosten" aria-controls="paneel-kosten" aria-selected="false">Kosten</button>
-    <button type="button" role="tab" id="tab-gasprijs" aria-controls="paneel-gasprijs" aria-selected="false">Gasprijs</button>
+    <button type="button" role="tab" id="tab-gasprijs" aria-controls="paneel-gasprijs" aria-selected="false">Prijzen</button>
     <button type="button" role="tab" id="tab-simulatie" aria-controls="paneel-simulatie" aria-selected="false">Simulatie</button>
     <button type="button" role="tab" id="tab-gegevens" aria-controls="paneel-gegevens" aria-selected="false">Gegevens</button>
   </nav>
@@ -283,6 +284,29 @@
         </div>
       </div>
       <p class="muted" id="actueel-bron"></p>
+    </div>
+
+    <!-- fix-29: actuele stroomprijs per uur -->
+    <div class="card">
+      <h2>Actuele stroomprijs</h2>
+      <div class="actueel">
+        <div>
+          <div class="muted" id="stroom-datum">Nog niet beschikbaar</div>
+          <div class="big" id="stroom-prijs">—</div>
+          <div class="actueel-totaal" id="stroom-totaal"></div>
+          <div class="muted" id="stroom-uitleg"></div>
+          <label class="fld-inline">Opslag stroom €/kWh <input type="number" id="in-opslag-stroom" min="0" max="1" step="0.001" value="0.02"></label>
+        </div>
+        <div>
+          <div class="chart" id="grafiek-stroomprijs"></div>
+          <div class="legend" id="legenda-stroomprijs" hidden>
+            <span><i class="sw sw-s2"></i>Nu</span>
+            <span><i class="sw sw-s1"></i>Overige uren</span>
+            <span><i class="sw sw-s3"></i>Negatieve prijs</span>
+          </div>
+        </div>
+      </div>
+      <p class="muted" id="stroom-bron"></p>
     </div>
 
     <div class="card">
