@@ -12,7 +12,7 @@ service cloud.firestore {
     match /gebruikers/{uid}/{document=**} {
       allow read, write: if request.auth != null
                          && request.auth.uid == uid
-                         && uid == 'EIGENAAR_UID';
+                         && uid == 'ijRBvC81x5hPG9XATMljsRhVT7R2';
     }
     // fix-20: schrijven door de P1-dongle (aanmaken of kwartieren toevoegen; nooit lezen of wissen).
     match /gebruikers/{uid}/p1/{dag} {
