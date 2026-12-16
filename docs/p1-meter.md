@@ -1,3 +1,4 @@
+<!-- fix-30: stappen afgestemd op de installatie onder Windows; uitgebreide uitleg in app/help.html#p1-mini. -->
 <!-- fix-20: P1-meter koppelen (SlimmeLezer Mini schrijft rechtstreeks naar Firestore). -->
 # P1-meter koppelen
 
@@ -11,19 +12,23 @@ Ontwerp en afwegingen: zie het ontwerpdocument "MijnEnergie – Ontwerp P1-meter
 
 ## Wat je nodig hebt
 - SlimmeLezer Mini (https://www.zuidwijk.com/product/slimmelezer-mini/). Op een DSMR 5-meter krijgt hij stroom uit de P1-poort.
-- Zit er al een apparaat in de P1-poort (bijvoorbeeld een Chargee Sparky van easyEnergy), dan sluit je de Mini aan op de P1-doorvoer van dat apparaat of gebruik je een P1-splitter. Krijgt de Mini via de doorvoer te weinig stroom, gebruik dan een USB-C-voeding.
-- Een computer met Chrome of Edge en een USB-C-datakabel, eenmalig om de firmware te zetten.
+- Zit er al een apparaat in de P1-poort (bijvoorbeeld een Chargee Sparky), gebruik dan een **passieve P1-splitter** (bijv. Earn-E P1-poortsplitter): meterkabel in de ingang, het andere apparaat en de Mini op de uitgangen. Passief is genoeg als de andere apparaten een eigen voeding hebben. De kabel is RJ12, geen netwerkkabel (RJ45).
+- Een Windows-pc met Python (vinkje "Add python.exe to PATH") en een USB-C-datakabel, eenmalig om de firmware te zetten.
+
+Stap-voor-stap uitleg voor niet-programmeurs, met probleemoplossing: de helppagina van de app, sectie **SlimmeLezer Mini installeren** (`app/help.html#p1-mini`).
 
 ## 1. Geheime sleutel en Firestore-regels
 1. Maak een lange willekeurige sleutel (minstens 32 letters en cijfers), bijvoorbeeld met een wachtwoordgenerator.
-2. Open `firebase/firestore.rules`, vervang `EIGENAAR_UID` (twee keer) door je gebruikers-ID en `P1_SLEUTEL` door de sleutel. Plak het resultaat in de Firebase-console bij **Firestore → Regels** en publiceer.
-3. Zet de sleutel en je UID **niet** in de repo.
+2. Kopieer `firebase/firestore.rules`, vervang `EIGENAAR_UID` (twee keer) door je User UID (Firebase → Authentication → Users, of in de app Gegevens → Opslag) en `P1_SLEUTEL` door de sleutel.
+3. Plak het resultaat in de Firebase-console bij **Firestore → Regels** en klik **Publiceren**.
+4. Zet de sleutel en je UID **niet** in de repo.
 
 ## 2. Firmware op de Mini zetten
-1. Installeer ESPHome (`pip install esphome`) of gebruik ESPHome Device Builder.
-2. Kopieer `esphome/secrets.voorbeeld.yaml` naar `esphome/secrets.yaml` (staat in `.gitignore`) en vul wifi, UID, API-sleutel (uit `app/js/firebase-config.js`) en de P1-sleutel in.
-3. Sluit de Mini met USB-C aan en voer uit: `esphome run esphome/mijnenergie-p1.yaml`. Latere updates gaan via wifi.
-4. Steek de Mini in de P1-poort. In het logboek (`esphome logs esphome/mijnenergie-p1.yaml`) zie je elk kwartier "Kwartier … opgeslagen".
+1. `pip install esphome`
+2. Zet in één map alleen `esphome/mijnenergie-p1.yaml` en `esphome/secrets.voorbeeld.yaml` (op GitHub: Download raw file), de laatste opgeslagen als `secrets.yaml`.
+3. Vul in `secrets.yaml` in: wifi, UID, API-sleutel (uit `app/js/firebase-config.js`), p1-sleutel, `ap_password` (noodnetwerk als wifi niet lukt) en `ota_password` (beveiligt updates via wifi). De laatste twee verzin je zelf.
+4. Sluit de Mini met USB-C aan en voer **in die map** uit: `python -m esphome run mijnenergie-p1.yaml` (of `py -m esphome …`; zonder `esphome/` voor de bestandsnaam). De eerste compile duurt minuten. Latere updates gaan via wifi met hetzelfde commando.
+5. Steek de Mini in de splitter. Na het eerste volle kwartier verschijnen metingen bij Gegevens → P1-meter. In het logboek (`python -m esphome logs mijnenergie-p1.yaml`) zie je elk kwartier "Kwartier … opgeslagen".
 
 De oorspronkelijke firmware van de fabrikant (voor Home Assistant) is altijd terug te zetten via https://www.zuidwijk.com/esphome/.
 

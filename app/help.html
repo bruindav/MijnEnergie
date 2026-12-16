@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- fix-30: aparte sectie SlimmeLezer Mini installeren (stap voor stap, Windows) met probleemoplossing. -->
 <!-- fix-29: Help noemt de actuele stroomprijs; tabblad heet nu Prijzen. -->
 <!-- fix-25: Help noemt vaste of weersafhankelijke aanvoer. -->
 <!-- fix-24: Help noemt de aanvoertemperatuur. -->
@@ -39,6 +40,7 @@
       <li><a href="#gasprijs">Prijzen</a></li>
       <li><a href="#simulatie">Simulatie</a></li>
       <li><a href="#p1">P1-meter</a></li>
+      <li><a href="#p1-mini">SlimmeLezer Mini installeren</a></li>
       <li><a href="#opslag">Opslag en backup</a></li>
       <li><a href="#vragen">Vragen en problemen</a></li>
     </ol>
@@ -126,7 +128,79 @@
       <li>Na het inloggen vult de app ontbrekende dagen bij Gas en Stroom vanzelf aan. Een dag telt pas mee als hij helemaal voorbij is.</li>
       <li>Dagen die je al met een bestand van je leverancier hebt ingelezen, blijven zoals ze zijn.</li>
     </ul>
-    <p class="doc-tip">Hoe je de P1-lezer instelt, staat in <code>docs/p1-meter.md</code> in de broncode.</p>
+    <p class="doc-tip">Hoe je de P1-lezer aansluit en instelt, lees je hieronder bij <a href="#p1-mini">SlimmeLezer Mini installeren</a>.</p>
+  </section>
+
+  <!-- fix-30: SlimmeLezer Mini installeren -->
+  <section class="card" id="p1-mini">
+    <h2>SlimmeLezer Mini installeren</h2>
+    <p>Zo zet je de SlimmeLezer Mini (de P1-lezer) stap voor stap op een Windows-pc klaar. Je hoeft niet te kunnen programmeren: je plakt een paar teksten en typt twee commando&#39;s. Reken op een uur, waarvan het eerste bouwen van de firmware al een flink deel is.</p>
+    <p><b>Wat je nodig hebt:</b> de SlimmeLezer Mini, een USB-C-kabel die ook data doorgeeft (niet alleen een oplaadkabel), een Windows-pc en, als er al iets in je meter zit, een P1-splitter.</p>
+
+    <h3 class="sub">1. Aansluiten in de meterkast</h3>
+    <ul>
+      <li>Zit er al een apparaat in de P1-poort van je meter (bijvoorbeeld een Sparky die doorgeeft aan een energie-app), gebruik dan een <b>passieve P1-splitter</b>, bijvoorbeeld de Earn-E P1-poortsplitter. De kabel van de meter gaat in de <b>ingang</b>, het andere apparaat en de Mini gaan elk in een <b>uitgang</b>.</li>
+      <li>Een passieve splitter (zonder eigen stekker) is genoeg als de andere apparaten hun eigen voeding hebben. Een DSMR 5-meter geeft de Mini genoeg stroom via de P1-poort.</li>
+      <li>De kabel is een <b>RJ12</b>-kabel (6 contacten, smaller dan een netwerkstekker). Een netwerkkabel (RJ45) past niet en werkt niet.</li>
+      <li>Steek de Mini pas in de splitter als de firmware erop staat (stap 4).</li>
+    </ul>
+
+    <h3 class="sub">2. Firestore-regels instellen (eenmalig)</h3>
+    <ol>
+      <li>Open in de broncode het bestand <code>firebase/firestore.rules</code> en kopieer de hele inhoud in Kladblok.</li>
+      <li>Vervang <code>EIGENAAR_UID</code> (staat er <b>twee keer</b> in) door je <b>User UID</b>. Die vind je in de Firebase-console bij <b>Authentication → Users</b>, of in deze app bij <b>Gegevens → Opslag</b> nadat je bent ingelogd.</li>
+      <li>Vervang <code>P1_SLEUTEL</code> door een <b>zelfgekozen lange sleutel</b> van minstens 32 letters en cijfers, bijvoorbeeld uit een wachtwoordgenerator. Bewaar hem: je hebt hem in stap 3 opnieuw nodig.</li>
+      <li>Open de Firebase-console → <b>Firestore Database → Regels</b>, vervang alles door je aangepaste tekst en klik op <b>Publiceren</b>.</li>
+    </ol>
+
+    <h3 class="sub">3. Programma en instellingen klaarzetten</h3>
+    <ol>
+      <li>Installeer <b>Python</b> van python.org. Zet in het eerste scherm het vinkje bij <b>Add python.exe to PATH</b> aan.</li>
+      <li>Open de <b>Opdrachtprompt</b> (Windows-toets, typ <i>cmd</i>) en typ: <code>pip install esphome</code></li>
+      <li>Maak een map, bijvoorbeeld <code>C:\p1</code>. Je hebt daarin maar <b>twee bestanden</b> nodig. Open ze op GitHub en download ze met de knop <b>Download raw file</b>:
+        <ul>
+          <li><code>esphome/mijnenergie-p1.yaml</code> (bewaar met dezelfde naam);</li>
+          <li><code>esphome/secrets.voorbeeld.yaml</code>, bewaar als <code>secrets.yaml</code>.</li>
+        </ul>
+      </li>
+      <li>Open <code>secrets.yaml</code> in Kladblok en vul in, tussen de aanhalingstekens:
+        <ul>
+          <li><code>wifi_ssid</code> en <code>wifi_password</code>: naam en wachtwoord van je wifi (2,4 GHz).</li>
+          <li><code>firebase_uid</code>: dezelfde User UID als in stap 2.</li>
+          <li><code>firebase_api_key</code>: de <code>apiKey</code> uit <code>app/js/firebase-config.js</code>.</li>
+          <li><code>p1_sleutel</code>: precies dezelfde sleutel als <code>P1_SLEUTEL</code> in stap 2.</li>
+          <li><code>ap_password</code>: zelf verzinnen. Lukt wifi niet, dan maakt de Mini een eigen noodnetwerk met dit wachtwoord.</li>
+          <li><code>ota_password</code>: zelf verzinnen. Dit beveiligt latere updates via wifi.</li>
+        </ul>
+      </li>
+    </ol>
+    <p class="doc-tip"><b>Let op:</b> <code>secrets.yaml</code> blijft alleen op je eigen pc. Zet je eigen wachtwoorden, UID en sleutel nooit in de repo, ook niet in <code>secrets.voorbeeld.yaml</code>: de repo is openbaar.</p>
+
+    <h3 class="sub">4. Firmware op de Mini zetten</h3>
+    <ol>
+      <li>Sluit de Mini met de USB-C-kabel aan op de pc.</li>
+      <li>Ga in de Opdrachtprompt naar je map: <code>cd C:\p1</code></li>
+      <li>Typ: <code>python -m esphome run mijnenergie-p1.yaml</code></li>
+      <li>De eerste keer bouwt ESPHome de firmware; dat duurt een aantal minuten. Kies daarna, als erom gevraagd wordt, de <b>USB</b>- of <b>COM</b>-poort.</li>
+      <li>Daarna toont het venster het logboek van de Mini. Staat daar dat wifi verbonden is (<i>WiFi Connected</i>), dan is het gelukt. Sluit af met Ctrl+C.</li>
+    </ol>
+
+    <h3 class="sub">5. In gebruik nemen</h3>
+    <ul>
+      <li>Haal de Mini van de pc en steek hem in een uitgang van de splitter.</li>
+      <li>Na het eerste <b>volle kwartier</b> verschijnen de metingen in deze app bij <b>Gegevens → P1-meter</b> (ingelogd met Google).</li>
+      <li>Een nieuwere versie zet je er later <b>via wifi</b> op: hetzelfde commando in dezelfde map, zonder kabel. Kies dan het netwerkadres in plaats van de USB-poort.</li>
+    </ul>
+
+    <h3 class="sub">Probleemoplossing</h3>
+    <dl>
+      <dt>&#39;esphome&#39; wordt niet herkend als opdracht</dt><dd>Gebruik <code>python -m esphome …</code> of <code>py -m esphome …</code>. Werkt ook <code>python</code> niet, installeer Python dan opnieuw met het vinkje <b>Add python.exe to PATH</b> en open een nieuwe Opdrachtprompt.</dd>
+      <dt>Bestand niet gevonden (mijnenergie-p1.yaml of esphome/…)</dt><dd>Draai het commando in de map waar het yaml-bestand staat, en typ het bestand <b>zonder</b> <code>esphome/</code> ervoor. Met <code>dir</code> zie je welke bestanden in de map staan.</dd>
+      <dt>Secret &#39;…&#39; not defined of secrets.yaml ontbreekt</dt><dd><code>secrets.yaml</code> moet naast <code>mijnenergie-p1.yaml</code> staan en echt zo heten (niet <code>secrets.yaml.txt</code>: zet in Verkenner <b>Bestandsnaamextensies</b> aan om dat te zien). Elke regel uit het voorbeeld moet ingevuld zijn.</dd>
+      <dt>Geen USB- of COM-poort te kiezen</dt><dd>Probeer een andere USB-C-kabel (sommige kabels laden alleen) of een andere USB-poort.</dd>
+      <dt>De Mini komt niet op wifi</dt><dd>Controleer naam en wachtwoord in <code>secrets.yaml</code>; de Mini werkt alleen op 2,4 GHz. Lukt het niet, dan verschijnt een noodnetwerk van de Mini waarop je met <code>ap_password</code> inlogt om wifi te kiezen.</dd>
+      <dt>Na een kwartier nog geen metingen</dt><dd>Kijk of <code>firebase_uid</code> en <code>p1_sleutel</code> precies gelijk zijn aan wat in de Firestore-regels staat, en of je de regels hebt <b>gepubliceerd</b>. Met <code>python -m esphome logs mijnenergie-p1.yaml</code> zie je wat de Mini doet; elk kwartier hoort daar <i>Kwartier … opgeslagen</i> te staan.</dd>
+    </dl>
   </section>
 
   <section class="card" id="opslag">
