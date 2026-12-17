@@ -1,4 +1,7 @@
 <!DOCTYPE html>
+<!-- fix-32: P1-uitleg: verbruik per uur van vandaag staat bij Verbruik. -->
+<!-- fix-31: sectie Logboek op afstand bekijken (via IP-adres, webpagina met inlog) en nieuwe velden in secrets.yaml. -->
+<!-- fix-30: aparte sectie SlimmeLezer Mini installeren (stap voor stap, Windows) met probleemoplossing. -->
 <!-- fix-29: Help noemt de actuele stroomprijs; tabblad heet nu Prijzen. -->
 <!-- fix-25: Help noemt vaste of weersafhankelijke aanvoer. -->
 <!-- fix-24: Help noemt de aanvoertemperatuur. -->
@@ -39,6 +42,7 @@
       <li><a href="#gasprijs">Prijzen</a></li>
       <li><a href="#simulatie">Simulatie</a></li>
       <li><a href="#p1">P1-meter</a></li>
+      <li><a href="#p1-mini">SlimmeLezer Mini installeren</a></li>
       <li><a href="#opslag">Opslag en backup</a></li>
       <li><a href="#vragen">Vragen en problemen</a></li>
     </ol>
@@ -122,11 +126,106 @@
     <p>Wil je je verbruik automatisch per kwartier binnenkrijgen, zonder bestanden te downloaden? Dan kan een kleine P1-lezer in de meterkast (een SlimmeLezer Mini met MijnEnergie-firmware) je meterstanden elk kwartier in je eigen cloudopslag zetten. Daarvoor is geen computer of server nodig die aan moet blijven.</p>
     <ul>
       <li>Dit werkt alleen met cloudopslag: je moet ingelogd zijn met Google.</li>
-      <li>Onder <b>Gegevens → P1-meter</b> zie je wanneer de laatste meting binnenkwam. Daar zie je ook je verbruik per uur voor een dag die je kiest.</li>
+      <li>Bij <b>Verbruik → Per uur uit de P1-meter</b> zie je je verbruik per uur, ook van <b>vandaag tot nu</b>. Het lopende uur is lichter gekleurd en de kaart ververst elke 5 minuten. Met de pijltjes kies je een andere dag. <!-- fix-32 --></li>
+      <li>Onder <b>Gegevens → P1-meter</b> zie je wanneer de laatste meting binnenkwam.</li>
       <li>Na het inloggen vult de app ontbrekende dagen bij Gas en Stroom vanzelf aan. Een dag telt pas mee als hij helemaal voorbij is.</li>
       <li>Dagen die je al met een bestand van je leverancier hebt ingelezen, blijven zoals ze zijn.</li>
     </ul>
-    <p class="doc-tip">Hoe je de P1-lezer instelt, staat in <code>docs/p1-meter.md</code> in de broncode.</p>
+    <p class="doc-tip">Hoe je de P1-lezer aansluit en instelt, lees je hieronder bij <a href="#p1-mini">SlimmeLezer Mini installeren</a>.</p>
+  </section>
+
+  <!-- fix-30: SlimmeLezer Mini installeren -->
+  <section class="card" id="p1-mini">
+    <h2>SlimmeLezer Mini installeren</h2>
+    <p>Zo zet je de SlimmeLezer Mini (de P1-lezer) stap voor stap op een Windows-pc klaar. Je hoeft niet te kunnen programmeren: je plakt een paar teksten en typt twee commando&#39;s. Reken op een uur, waarvan het eerste bouwen van de firmware al een flink deel is.</p>
+    <p><b>Wat je nodig hebt:</b> de SlimmeLezer Mini, een USB-C-kabel die ook data doorgeeft (niet alleen een oplaadkabel), een Windows-pc en, als er al iets in je meter zit, een P1-splitter.</p>
+
+    <h3 class="sub">1. Aansluiten in de meterkast</h3>
+    <ul>
+      <li>Zit er al een apparaat in de P1-poort van je meter (bijvoorbeeld een Sparky die doorgeeft aan een energie-app), gebruik dan een <b>passieve P1-splitter</b>, bijvoorbeeld de Earn-E P1-poortsplitter. De kabel van de meter gaat in de <b>ingang</b>, het andere apparaat en de Mini gaan elk in een <b>uitgang</b>.</li>
+      <li>Een passieve splitter (zonder eigen stekker) is genoeg als de andere apparaten hun eigen voeding hebben. Een DSMR 5-meter geeft de Mini genoeg stroom via de P1-poort.</li>
+      <li>De kabel is een <b>RJ12</b>-kabel (6 contacten, smaller dan een netwerkstekker). Een netwerkkabel (RJ45) past niet en werkt niet.</li>
+      <li>Steek de Mini pas in de splitter als de firmware erop staat (stap 4).</li>
+    </ul>
+
+    <h3 class="sub">2. Firestore-regels instellen (eenmalig)</h3>
+    <ol>
+      <li>Open in de broncode het bestand <code>firebase/firestore.rules</code> en kopieer de hele inhoud in Kladblok.</li>
+      <li>Vervang <code>EIGENAAR_UID</code> (staat er <b>twee keer</b> in) door je <b>User UID</b>. Die vind je in de Firebase-console bij <b>Authentication → Users</b>, of in deze app bij <b>Gegevens → Opslag</b> nadat je bent ingelogd.</li>
+      <li>Vervang <code>P1_SLEUTEL</code> door een <b>zelfgekozen lange sleutel</b> van minstens 32 letters en cijfers, bijvoorbeeld uit een wachtwoordgenerator. Bewaar hem: je hebt hem in stap 3 opnieuw nodig.</li>
+      <li>Open de Firebase-console → <b>Firestore Database → Regels</b>, vervang alles door je aangepaste tekst en klik op <b>Publiceren</b>.</li>
+    </ol>
+
+    <h3 class="sub">3. Programma en instellingen klaarzetten</h3>
+    <ol>
+      <li>Installeer <b>Python</b> van python.org. Zet in het eerste scherm het vinkje bij <b>Add python.exe to PATH</b> aan.</li>
+      <li>Open de <b>Opdrachtprompt</b> (Windows-toets, typ <i>cmd</i>) en typ: <code>pip install esphome</code></li>
+      <li>Maak een map, bijvoorbeeld <code>C:\p1</code>. Je hebt daarin maar <b>twee bestanden</b> nodig. Open ze op GitHub en download ze met de knop <b>Download raw file</b>:
+        <ul>
+          <li><code>esphome/mijnenergie-p1.yaml</code> (bewaar met dezelfde naam);</li>
+          <li><code>esphome/secrets.voorbeeld.yaml</code>, bewaar als <code>secrets.yaml</code>.</li>
+        </ul>
+      </li>
+      <li>Open <code>secrets.yaml</code> in Kladblok en vul in, tussen de aanhalingstekens:
+        <ul>
+          <li><code>wifi_ssid</code> en <code>wifi_password</code>: naam en wachtwoord van je wifi (2,4 GHz).</li>
+          <li><code>firebase_uid</code>: dezelfde User UID als in stap 2.</li>
+          <li><code>firebase_api_key</code>: de <code>apiKey</code> uit <code>app/js/firebase-config.js</code>.</li>
+          <li><code>p1_sleutel</code>: precies dezelfde sleutel als <code>P1_SLEUTEL</code> in stap 2.</li>
+          <li><code>ap_password</code>: zelf verzinnen. Lukt wifi niet, dan maakt de Mini een eigen noodnetwerk met dit wachtwoord.</li>
+          <li><code>ota_password</code>: zelf verzinnen. Dit beveiligt latere updates via wifi.</li>
+          <li><code>api_sleutel</code>: een sleutel van 44 tekens voor het logboek op afstand. Maak hem in <b>PowerShell</b> met de opdracht die in het voorbeeld staat (<code>$b = New-Object byte[] 32; …</code>) en plak de uitkomst.</li>
+          <li><code>web_gebruiker</code> en <code>web_wachtwoord</code>: zelf verzinnen. Hiermee log je in op de webpagina van de Mini.</li>
+        </ul>
+      </li>
+    </ol>
+    <p class="doc-tip"><b>Let op:</b> <code>secrets.yaml</code> blijft alleen op je eigen pc. Zet je eigen wachtwoorden, UID en sleutel nooit in de repo, ook niet in <code>secrets.voorbeeld.yaml</code>: de repo is openbaar.</p>
+
+    <h3 class="sub">4. Firmware op de Mini zetten</h3>
+    <ol>
+      <li>Sluit de Mini met de USB-C-kabel aan op de pc.</li>
+      <li>Ga in de Opdrachtprompt naar je map: <code>cd C:\p1</code></li>
+      <li>Typ: <code>python -m esphome run mijnenergie-p1.yaml</code></li>
+      <li>De eerste keer bouwt ESPHome de firmware; dat duurt een aantal minuten. Kies daarna, als erom gevraagd wordt, de <b>USB</b>- of <b>COM</b>-poort.</li>
+      <li>Daarna toont het venster het logboek van de Mini. Staat daar dat wifi verbonden is (<i>WiFi Connected</i>), dan is het gelukt. Sluit af met Ctrl+C.</li>
+    </ol>
+
+    <h3 class="sub">5. In gebruik nemen</h3>
+    <ul>
+      <li>Haal de Mini van de pc en steek hem in een uitgang van de splitter.</li>
+      <li>Na het eerste <b>volle kwartier</b> verschijnen de metingen in deze app bij <b>Gegevens → P1-meter</b> (ingelogd met Google).</li>
+      <li>Een nieuwere versie zet je er later <b>via wifi</b> op: hetzelfde commando in dezelfde map, zonder kabel. Kies dan het netwerkadres in plaats van de USB-poort.</li>
+    </ul>
+
+    <!-- fix-31: logboek op afstand -->
+    <h3 class="sub" id="p1-logboek">Logboek op afstand bekijken</h3>
+    <p>Zit de Mini al in de meterkast, dan kun je via wifi meekijken wat hij doet. Dat kan op twee manieren, allebei beveiligd. Je hebt het <b>IP-adres</b> van de Mini nodig: zoek het in de app van je router (bij een Deco: <b>Clients</b> → <i>mijnenergie-p1</i> → IP-adres, bijvoorbeeld <code>192.168.68.57</code>). De naam <code>mijnenergie-p1.local</code> werkt vaak niet als je pc op een ander wifi-netwerk zit dan de Mini.</p>
+    <ol>
+      <li><b>Eenmalig: nieuwe versie erop zetten.</b> Vul eerst de drie nieuwe regels in <code>secrets.yaml</code> in (<code>api_sleutel</code>, <code>web_gebruiker</code>, <code>web_wachtwoord</code>). Typ dan in je map, met jouw IP-adres:<br><code>python -m esphome run mijnenergie-p1.yaml --device 192.168.68.57</code><br>Dit gaat via wifi, zonder kabel, met je <code>ota_password</code>. Duurt het lang en eindigt het met een time-out, dan laat je router het verkeer tussen de netwerken niet door: zet je laptop dan tijdelijk op hetzelfde wifi-netwerk als de Mini (bijvoorbeeld het IoT-netwerk) of gebruik eenmalig de USB-kabel.</li>
+      <li><b>In de browser:</b> open <code>http://192.168.68.57/</code> (jouw IP-adres) en log in met <code>web_gebruiker</code> en <code>web_wachtwoord</code>. Je ziet de meterstanden, het IP-adres en onderaan het logboek, live. Met de knop <b>Nu naar Firestore sturen</b> test je meteen of opslaan lukt, zonder op het kwartier te wachten.</li>
+      <li><b>In PowerShell of de Opdrachtprompt:</b> <code>python -m esphome logs mijnenergie-p1.yaml --device 192.168.68.57</code>. Dit gebruikt de versleutelde verbinding met <code>api_sleutel</code>. Stop met Ctrl+C.</li>
+    </ol>
+    <p><b>Wat je in het logboek ziet:</b></p>
+    <ul>
+      <li><i>P1: … telegrammen, laatste … s geleden</i> (elke minuut): de Mini krijgt gegevens van de meter. Staat er <i>Nog geen P1-telegram ontvangen</i>, dan komt er niets binnen via de kabel of splitter.</li>
+      <li><i>Kwartier … opgeslagen (HTTP 200)</i>: het kwartier staat in Firestore.</li>
+      <li><i>Firestore gaf HTTP 403</i>: de Firestore-regels weigeren. Vergelijk <code>firebase_uid</code> en <code>p1_sleutel</code> met de regels en publiceer ze opnieuw. Op de regel <i>Antwoord:</i> staat de reden van Firestore.</li>
+      <li><i>Versturen naar Firestore mislukt: geen verbinding</i>: de Mini komt niet op internet.</li>
+      <li><i>Klok nog niet gelijk</i>: de Mini kan de tijd niet ophalen, dus hij weet niet welk kwartier het is.</li>
+    </ul>
+    <p class="doc-tip">Je wachtwoorden en de <code>api_sleutel</code> staan alleen in <code>secrets.yaml</code> op je pc. Zonder wachtwoord kan niemand op je netwerk het logboek zien of de Mini bedienen.</p>
+
+    <h3 class="sub">Probleemoplossing</h3>
+    <dl>
+      <dt>&#39;esphome&#39; wordt niet herkend als opdracht</dt><dd>Gebruik <code>python -m esphome …</code> of <code>py -m esphome …</code>. Werkt ook <code>python</code> niet, installeer Python dan opnieuw met het vinkje <b>Add python.exe to PATH</b> en open een nieuwe Opdrachtprompt.</dd>
+      <dt>Bestand niet gevonden (mijnenergie-p1.yaml of esphome/…)</dt><dd>Draai het commando in de map waar het yaml-bestand staat, en typ het bestand <b>zonder</b> <code>esphome/</code> ervoor. Met <code>dir</code> zie je welke bestanden in de map staan.</dd>
+      <dt>Secret &#39;…&#39; not defined of secrets.yaml ontbreekt</dt><dd><code>secrets.yaml</code> moet naast <code>mijnenergie-p1.yaml</code> staan en echt zo heten (niet <code>secrets.yaml.txt</code>: zet in Verkenner <b>Bestandsnaamextensies</b> aan om dat te zien). Elke regel uit het voorbeeld moet ingevuld zijn.</dd>
+      <dt>Geen USB- of COM-poort te kiezen</dt><dd>Probeer een andere USB-C-kabel (sommige kabels laden alleen) of een andere USB-poort.</dd>
+      <dt>De Mini komt niet op wifi</dt><dd>Controleer naam en wachtwoord in <code>secrets.yaml</code>; de Mini werkt alleen op 2,4 GHz. Lukt het niet, dan verschijnt een noodnetwerk van de Mini waarop je met <code>ap_password</code> inlogt om wifi te kiezen.</dd>
+      <dt>Na een kwartier nog geen metingen</dt><dd>Open het <a href="#p1-logboek">logboek</a>. Elk kwartier hoort daar <i>Kwartier … opgeslagen (HTTP 200)</i> te staan. Zie je <i>HTTP 403</i>, dan kloppen <code>firebase_uid</code> of <code>p1_sleutel</code> niet met de Firestore-regels, of zijn de regels niet <b>gepubliceerd</b>. Zie je <i>Nog geen P1-telegram ontvangen</i>, dan krijgt de Mini geen gegevens van de meter: controleer de kabel en de splitter.</dd>
+      <dt>No remote or local logging method configured</dt><dd>De Mini draait nog een oudere versie zonder logboek op afstand. Zet de nieuwe versie erop (zie <a href="#p1-logboek">Logboek op afstand</a>, stap 1).</dd>
+      <dt>mijnenergie-p1.local wordt niet gevonden</dt><dd>Je pc en de Mini zitten op verschillende wifi-netwerken (bijvoorbeeld het hoofd- en het IoT-netwerk van een Deco), en dan werkt de naam niet. Gebruik het <b>IP-adres</b> met <code>--device</code>.</dd>
+    </dl>
   </section>
 
   <section class="card" id="opslag">

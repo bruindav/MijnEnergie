@@ -5,6 +5,9 @@
 # De hardware-instellingen (P1 op GPIO20, geïnverteerd, 115200 baud; led op GPIO8) komen uit de
 # configuratie van de fabrikant: https://github.com/zuidwijk/SlimmeLezer/blob/main/Mini/config.yaml
 # Geheimen (wifi, UID, sleutel) staan in secrets.yaml naast dit bestand; dat bestand gaat NOOIT in de repo.
+# fix-31: logboek op afstand: versleutelde api (python -m esphome logs ... --device <IP>) en een webpagina
+#   met inlog (http://<IP>/) die het logboek live toont. Extra logregels over P1-telegrammen en de
+#   Firestore-antwoorden, en een knop "Nu naar Firestore sturen" om niet op het kwartier te hoeven wachten.
 
 substitutions:
   device_name: mijnenergie-p1
@@ -15,7 +18,7 @@ substitutions:
 
 esphome:
   name: ${device_name}
-  comment: "SlimmeLezer Mini met MijnEnergie-firmware (fix-20)"
+  comment: "SlimmeLezer Mini met MijnEnergie-firmware (fix-31)"
   platformio_options:
     board_build.flash_mode: dio
 
@@ -39,6 +42,25 @@ improv_serial:
 
 logger:
   level: INFO
+
+# fix-31: versleutelde verbinding voor `python -m esphome logs ... --device <IP>`.
+# De sleutel (api_sleutel) staat alleen in secrets.yaml. Zonder Home Assistant zou de api de Mini elke
+# 15 minuten herstarten als er niemand verbonden is; reboot_timeout: 0s zet dat uit.
+api:
+  reboot_timeout: 0s
+  encryption:
+    key: !secret api_sleutel
+
+# fix-31: webpagina met live logboek en de actuele meterstanden, alleen met gebruikersnaam en wachtwoord.
+# Open in de browser: http://<IP-adres van de Mini>/
+web_server:
+  port: 80
+  version: 3
+  log: true
+  ota: false
+  auth:
+    username: !secret web_gebruiker
+    password: !secret web_wachtwoord
 
 ota:
   - platform: esphome
@@ -93,9 +115,51 @@ sensor:
     power_delivered:
       id: vermogen
       name: "Actueel vermogen"
+      # fix-31: onthoud wanneer het laatste telegram binnenkwam (voor de statusregel in het logboek).
+      on_value:
+        - lambda: |-
+            if (id(telegrammen) == 0) ESP_LOGI("p1", "Eerste P1-telegram ontvangen: %.0f W, t1=%.3f t2=%.3f gas=%.3f",
+                x * 1000.0f, id(t1).state, id(t2).state, id(gas).state);
+            id(telegrammen) += 1;
+            id(laatste_telegram) = millis();
   - platform: wifi_signal
     name: "Wifi-signaal"
     update_interval: 300s
+
+# fix-31: IP-adres zichtbaar op de webpagina.
+text_sensor:
+  - platform: wifi_info
+    ip_address:
+      name: "IP-adres"
+      # fix-31: meld het IP-adres in het logboek zodra wifi verbonden is.
+      on_value:
+        - lambda: |-
+            if (!x.empty() && x != "0.0.0.0")
+              ESP_LOGI("p1", "Wifi verbonden, IP-adres %s. Logboek: http://%s/ of: python -m esphome logs mijnenergie-p1.yaml --device %s",
+                x.c_str(), x.c_str(), x.c_str());
+
+# fix-31: knop op de webpagina om meteen een kwartier naar Firestore te sturen (test zonder te wachten).
+button:
+  - platform: template
+    name: "Nu naar Firestore sturen"
+    on_press:
+      - logger.log: "Handmatig versturen gestart"
+      - script.execute: schrijf_kwartier
+
+# fix-31: elke minuut een statusregel, zodat in het logboek meteen te zien is of er P1-gegevens binnenkomen.
+interval:
+  - interval: 60s
+    then:
+      - lambda: |-
+          if (id(telegrammen) == 0) {
+            ESP_LOGW("p1", "Nog geen P1-telegram ontvangen. Controleer kabel/splitter (RJ12) en of de meter P1-gegevens stuurt.");
+          } else {
+            uint32_t sec = (millis() - id(laatste_telegram)) / 1000;
+            ESP_LOGI("p1", "P1: %u telegrammen, laatste %u s geleden. t1=%.3f t2=%.3f r1=%.3f r2=%.3f kWh, gas=%.3f m3, %.0f W",
+              (unsigned) id(telegrammen), (unsigned) sec, id(t1).state, id(t2).state, id(r1).state, id(r2).state, id(gas).state, id(vermogen).state * 1000.0f);
+            if (sec > 120) ESP_LOGW("p1", "Al %u s geen nieuw P1-telegram.", (unsigned) sec);
+          }
+          if (!id(klok).now().is_valid()) ESP_LOGW("p1", "Klok nog niet gelijk (geen internet of NTP geblokkeerd?)");
 
 globals:
   - id: dag
@@ -104,6 +168,15 @@ globals:
   - id: kwartier
     type: std::string
     restore_value: false
+  # fix-31: teller en tijdstip van ontvangen P1-telegrammen.
+  - id: telegrammen
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+  - id: laatste_telegram
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
 
 http_request:
   timeout: 15s
@@ -126,6 +199,7 @@ script:
               snprintf(q, sizeof(q), "q%02d%02d", nu.hour, (nu.minute / 15) * 15);
               id(dag) = d;
               id(kwartier) = q;
+              ESP_LOGI("p1", "Versturen naar Firestore: %s %s", d, q);
               return true;
           then:
             - http_request.send:
@@ -137,6 +211,9 @@ script:
                     + "&key=${firebase_api_key}";
                 request_headers:
                   Content-Type: application/json
+                # fix-31: bewaar het antwoord, zodat bij een fout de reden van Firestore in het logboek komt.
+                capture_response: true
+                max_response_buffer_size: 1kB
                 json: |-
                   root["fields"]["sleutel"]["stringValue"] = "${p1_sleutel}";
                   JsonObject k = root["fields"]["kwartieren"]["mapValue"]["fields"][id(kwartier)]["mapValue"]["fields"].to<JsonObject>();
@@ -148,10 +225,17 @@ script:
                 on_response:
                   then:
                     - lambda: |-
-                        if (response->status_code == 200) ESP_LOGI("p1", "Kwartier %s %s opgeslagen", id(dag).c_str(), id(kwartier).c_str());
-                        else ESP_LOGW("p1", "Firestore gaf status %d voor %s %s", response->status_code, id(dag).c_str(), id(kwartier).c_str());
+                        if (response->status_code == 200) {
+                          ESP_LOGI("p1", "Kwartier %s %s opgeslagen (HTTP 200)", id(dag).c_str(), id(kwartier).c_str());
+                        } else {
+                          // fix-31: toon de foutmelding van Firestore. 403 = regels: UID of p1_sleutel klopt niet,
+                          // of de regels zijn niet gepubliceerd. 400 = ongeldige api-sleutel of verzoek. 404 = project/database.
+                          ESP_LOGW("p1", "Firestore gaf HTTP %d voor %s %s", response->status_code, id(dag).c_str(), id(kwartier).c_str());
+                          if (response->status_code == 403) ESP_LOGW("p1", "403: controleer firebase_uid en p1_sleutel tegen de Firestore-regels, en of de regels gepubliceerd zijn.");
+                          ESP_LOGW("p1", "Antwoord: %.400s", body.c_str());
+                        }
                 on_error:
                   then:
                     - logger.log:
                         level: WARN
-                        format: "Versturen naar Firestore mislukt (geen internet?)"
+                        format: "Versturen naar Firestore mislukt: geen verbinding (geen internet, DNS of https geblokkeerd op het IoT-netwerk?)"

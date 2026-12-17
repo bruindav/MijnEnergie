@@ -1,7 +1,7 @@
 // fix-20: test van app/js/p1.js met gesimuleerde P1-metingen (zoals de dongle ze elk kwartier wegschrijft).
 // Draaien: node scripts/test_p1.mjs   (geen dongle of Firebase nodig)
 import assert from 'node:assert/strict';
-import { schoneMetingen, p1NaarDagen, urenVanDag } from '../app/js/p1.js';
+import { schoneMetingen, p1NaarDagen, urenVanDag, somVanUren } from '../app/js/p1.js'; // fix-32: somVanUren
 
 const q = (min) => `q${String(Math.floor(min / 60)).padStart(2, '0')}${String(min % 60).padStart(2, '0')}`;
 
@@ -107,3 +107,24 @@ const dicht = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, `${a} ≠ ${b}`);
 }
 
 console.log('test_p1: alle tests geslaagd');
+
+// fix-32: lopende dag. Metingen tot 10:45: uren 0-9 compleet, uur 10 loopt tot 10:45, daarna niets.
+{
+  const docs = simuleer(['2027-03-01']);
+  for (const k of Object.keys(docs[0].kwartieren)) if (Number(k.slice(1, 3)) * 60 + Number(k.slice(3)) > 645) delete docs[0].kwartieren[k];
+  const per = schoneMetingen(docs);
+  const uren = urenVanDag(per, '2027-03-01');
+  dicht(uren[9].stroom, 0.4);
+  assert.equal(uren[9].tot, null);
+  dicht(uren[10].stroom, 0.3); // 3 kwartieren van 0,1 kWh
+  assert.equal(uren[10].tot, 645);
+  assert.equal(uren[11].stroom, null);
+  const s = somVanUren(uren);
+  dicht(s.stroom, 7 * 0.2 + 2 * 0.4 + 0.4 + 0.3);
+  assert.equal(s.uren, 11);
+  // Een afgesloten dag heeft geen lopend uur.
+  const vol = urenVanDag(schoneMetingen(simuleer(['2027-03-02', '2027-03-03'])), '2027-03-02');
+  assert.ok(vol.every((u) => u.tot === null));
+}
+console.log('fix-32: lopende dag OK');
+

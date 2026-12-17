@@ -1,3 +1,4 @@
+// fix-32: Per uur uit de P1-meter staat nu bij Verbruik: dagtotaal, lopend uur, dagnavigatie, elke 5 minuten verversen.
 // fix-29: kaart Actuele stroomprijs (per uur, huidig uur, totaal met opslag en energiebelasting).
 // fix-28: Actuele gasprijs: ontbreekt de prijs van vandaag, dan duidelijk "laatst bekende prijs" met datum.
 // fix-27: Offerte toetsen: bij de gas- en stroombedragen in kleine letters de gebruikte prijs per eenheid.
@@ -26,7 +27,7 @@
 /* global d3 */
 import { leesCsv, dekking, kaleRijen } from './data.js';
 import { DRAGERS, controleer, naarWeergave, snoei } from './drager.js';
-import { schoneMetingen, p1NaarDagen, urenVanDag, volgendeDag } from './p1.js'; // fix-20
+import { schoneMetingen, p1NaarDagen, urenVanDag, volgendeDag, somVanUren } from './p1.js'; // fix-20, fix-32: somVanUren
 import { standenNaarDagen } from './meterstanden.js';
 import { leesImportBestand, voegSamen } from './import.js';
 import { vulTemperaturenAan, LOCATIE, zoekLocatie } from './temperatuur.js';
@@ -114,7 +115,7 @@ function kiesTab(naam) {
   if (naam === 'gasprijs') tekenGasprijs();
   if (naam === 'kosten') tekenKosten();
   if (naam === 'simulatie') tekenSimulatie();
-  if (naam === 'gegevens' && p1Actief()) tekenP1Uren(); // fix-20
+  if (naam === 'verbruik' && p1Actief()) tekenP1Uren(); // fix-20, fix-32: per uur staat nu bij Verbruik
 }
 
 // ---------- gegevens laden ----------
@@ -470,6 +471,7 @@ async function wisselOpslag(gebruiker) {
     await laadUitOpslag();
     melding('melding-opslag', `Ingelogd als ${gebruiker.email || gebruiker.uid}.`, 'ok');
     werkP1Bij({ stil: true }); // fix-20: nieuwe P1-dagen automatisch aanvullen
+    tekenP1Uren(); // fix-32: verbruik per uur van vandaag meteen tonen
   } catch (fout) {
     opslag = lokaal;
     await laadUitOpslag();
@@ -722,6 +724,7 @@ const p1Actief = () => opslag.soort === 'firebase' && staat.adres === HOOFDADRES
 function toonP1Kaart() {
   const aan = p1Actief();
   $('p1-kaart').hidden = !aan;
+  $('p1-uur-kaart').hidden = !aan; // fix-32
   if (!aan) return;
   const status = $('p1-status');
   status.replaceChildren();
@@ -778,7 +781,8 @@ async function werkP1Bij({ stil = false } = {}) {
     if (nieuw) toonBesteDrager(staat.drager);
     toonP1Kaart();
     if (nieuw || !stil) {
-      if (!nieuw) regels.unshift(per.size ? 'Geen nieuwe volledige dagen (een dag telt pas mee als de eerste meting van de volgende dag binnen is).' : 'Nog geen P1-metingen gevonden. Staat de P1-lezer aan en zijn de Firestore-regels ingesteld?');
+      // fix-32: duidelijker dat het verbruik per uur van vandaag wél al te zien is.
+      if (!nieuw) regels.unshift(per.size ? 'Gas en Stroom zijn bij. Vandaag komt daar morgen als hele dag bij; het verbruik per uur van vandaag tot nu zie je bij Verbruik → Per uur uit de P1-meter.' : 'Nog geen P1-metingen gevonden. Staat de P1-lezer aan en zijn de Firestore-regels ingesteld?');
       melding('melding-p1', regels.join('\n'), nieuw ? 'ok' : (per.size ? '' : 'let-op'));
     }
   } catch (fout) {
@@ -788,22 +792,56 @@ async function werkP1Bij({ stil = false } = {}) {
   }
 }
 
-/** Tekent het verbruik per uur van de gekozen dag. */
+/** Tekent het verbruik per uur van de gekozen dag. fix-32: met dagtotaal, lopend uur en tijd van bijwerken. */
 async function tekenP1Uren() {
   if (!p1Actief()) return;
   const dag = $('in-p1-dag').value;
   if (!/^\d{4}-\d{2}-\d{2}$/.test(dag)) return;
+  const status = $('p1-uur-status');
   try {
     const per = schoneMetingen(await opslag.p1Dagen(dag, volgendeDag(dag)));
+    if ($('in-p1-dag').value !== dag) return; // intussen een andere dag gekozen
     const uren = urenVanDag(per, dag);
-    uurStaven($('grafiek-p1-stroom'), uren.map((u) => ({ uur: u.uur, sleutel: u.sleutel, plus: u.stroom, min: u.terug })),
+    const lopend = uren.find((u) => u.tot !== null);
+    const klokje = (min) => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
+    const tip = (u) => (u.tot !== null ? `lopend uur, tot ${klokje(u.tot)}` : null);
+    uurStaven($('grafiek-p1-stroom'), uren.map((u) => ({ uur: u.uur, sleutel: u.sleutel, plus: u.stroom, min: u.terug, lopend: tip(u) })),
       { eenheid: 'kWh', klasse: 'sim-stroom', label: 'Stroom van het net', titel: 'Stroom' });
-    uurStaven($('grafiek-p1-gas'), uren.map((u) => ({ uur: u.uur, sleutel: u.sleutel, plus: u.gas, min: null })),
+    uurStaven($('grafiek-p1-gas'), uren.map((u) => ({ uur: u.uur, sleutel: u.sleutel, plus: u.gas, min: null, lopend: tip(u) })),
       { eenheid: 'm³', klasse: 'sim-gas', label: 'Gas', titel: 'Gas' });
+    const som = somVanUren(uren);
+    const isVandaag = dag === vandaagNL();
+    const getal = (v, d) => (v === null ? '—' : v.toLocaleString('nl-NL', { minimumFractionDigits: d, maximumFractionDigits: d }));
+    const over = isVandaag ? 'vandaag tot nu' : `${som.uren} ${som.uren === 1 ? 'uur' : 'uren'} met metingen`;
+    $('p1-tegels').replaceChildren(
+      tegel('Stroom van het net', getal(som.stroom, 2), 'kWh', null, null, over),
+      tegel('Teruggeleverd', getal(som.terug, 2), 'kWh', null, null, over),
+      tegel('Gas', getal(som.gas, 2), 'm³', null, null, over),
+    );
+    const laatste = (per.get(dag) || []).at(-1);
+    const nu = new Date().toLocaleTimeString('nl-NL', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Amsterdam' });
+    status.textContent = isVandaag
+      ? `Laatste meting ${laatste ? klokje(laatste.min) : '—'}${lopend ? ` (het uur van ${lopend.uur}:00 loopt nog en is lichter gekleurd)` : ''}. Bijgewerkt om ${nu}; ververst elke 5 minuten zolang deze pagina openstaat. De P1-lezer stuurt elk kwartier een meting.`
+      : `Bijgewerkt om ${nu}.`;
     p1.getekend = dag;
   } catch (fout) {
-    melding('melding-p1', `Metingen van ${datumNL(dag)} ophalen mislukt: ${fout.message}`, 'fout');
+    status.textContent = `Metingen van ${datumNL(dag)} ophalen mislukt: ${fout.message}`;
   }
+}
+
+// fix-32: dag kiezen met pijltjes en Vandaag; vandaag ververst vanzelf elke 5 minuten.
+function schuifP1Dag(stap) {
+  const veld = $('in-p1-dag');
+  const d = new Date(`${veld.value || vandaagNL()}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + stap);
+  const nieuw = d.toISOString().slice(0, 10);
+  veld.value = nieuw > vandaagNL() ? vandaagNL() : nieuw;
+  tekenP1Uren();
+}
+const P1_VERVERS_MS = 5 * 60 * 1000;
+function verversP1Vandaag() {
+  const zichtbaar = !document.hidden && !$('paneel-verbruik').hidden && !$('p1-uur-kaart').hidden;
+  if (p1Actief() && zichtbaar && $('in-p1-dag').value === vandaagNL()) tekenP1Uren();
 }
 
 // ---------- fix-9: tabblad Gasprijs ----------
@@ -2100,6 +2138,7 @@ function koppel() {
     if (!knop) return;
     if (knop.dataset.actie === 'voorbeeld') laadVoorbeeld();
     if (knop.dataset.actie === 'naar-gegevens') kiesTab('gegevens');
+    if (knop.dataset.actie === 'naar-verbruik') { e.preventDefault(); kiesTab('verbruik'); } // fix-32
   });
   $('kies-drager').addEventListener('click', (e) => {
     const knop = e.target.closest('button[data-waarde]');
@@ -2115,6 +2154,12 @@ function koppel() {
   // fix-20: P1-meter
   $('knop-p1').addEventListener('click', () => { werkP1Bij(); tekenP1Uren(); });
   $('in-p1-dag').addEventListener('change', tekenP1Uren);
+  // fix-32: dagnavigatie en automatisch verversen van vandaag
+  $('knop-p1-vorige').addEventListener('click', () => schuifP1Dag(-1));
+  $('knop-p1-volgende').addEventListener('click', () => schuifP1Dag(1));
+  $('knop-p1-vandaag').addEventListener('click', () => { $('in-p1-dag').value = vandaagNL(); tekenP1Uren(); });
+  setInterval(verversP1Vandaag, P1_VERVERS_MS);
+  document.addEventListener('visibilitychange', verversP1Vandaag);
 
   $('in-csv').addEventListener('change', async (e) => {
     const bestanden = [...e.target.files];
