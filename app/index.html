@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- fix-32: kaart Per uur (P1-meter) op Verbruik: vandaag tot nu, lopend uur, ververst elke 5 minuten. -->
 <!-- fix-30: Help-link in de kaart P1-meter springt naar de sectie SlimmeLezer Mini installeren. -->
 <!-- fix-29: kaart Actuele stroomprijs (per uur) op het tabblad Prijzen (voorheen Gasprijs). -->
 <!-- fix-27: Offerte toetsen: prijs per eenheid onder de gas- en stroombedragen (in app.js). -->
@@ -84,6 +85,21 @@
           <button type="button" data-waarde="stroom">Stroom</button>
         </div>
       </div>
+      <!-- fix-32: verbruik per uur uit de P1-meter, ook van de lopende dag. Alleen met P1-meter (eigenaar, ingelogd). -->
+      <details class="card fold" id="p1-uur-kaart" open hidden>
+        <summary><h2>Per uur uit de P1-meter</h2></summary>
+        <div class="bar">
+          <button type="button" class="knop" id="knop-p1-vorige" aria-label="Vorige dag">◀</button>
+          <label class="fld-inline">Dag <input type="date" id="in-p1-dag"></label>
+          <button type="button" class="knop" id="knop-p1-volgende" aria-label="Volgende dag">▶</button>
+          <button type="button" class="knop" id="knop-p1-vandaag">Vandaag</button>
+        </div>
+        <div class="tiles" id="p1-tegels"></div>
+        <div class="chart" id="grafiek-p1-stroom"></div>
+        <div class="chart" id="grafiek-p1-gas"></div>
+        <p class="muted klein" id="p1-uur-status" role="status" aria-live="polite"></p>
+      </details>
+
       <details class="fold" open>
         <summary><h2>Kerncijfers <span id="kern-jaar"></span></h2></summary>
         <div class="bar"><label class="fld-inline">Jaar <select id="kies-kernjaar" aria-label="Jaar voor de kerncijfers"></select></label></div>
@@ -812,12 +828,7 @@
         <button type="button" class="knop primair" id="knop-p1">Bijwerken uit P1-meter</button>
       </div>
       <p class="melding" id="melding-p1" role="status" aria-live="polite"></p>
-      <h3 class="sub">Per uur</h3>
-      <div class="bar">
-        <label class="fld-inline">Dag <input type="date" id="in-p1-dag"></label>
-      </div>
-      <div class="chart" id="grafiek-p1-stroom"></div>
-      <div class="chart" id="grafiek-p1-gas"></div>
+      <p class="muted klein">Verbruik per uur, ook van vandaag tot nu, zie je bij <a href="#" data-actie="naar-verbruik">Verbruik → Per uur uit de P1-meter</a>. Bij Gas en Stroom komt een dag erbij zodra hij voorbij is. <!-- fix-32 --></p>
     </div>
 
     <div class="card">

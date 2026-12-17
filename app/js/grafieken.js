@@ -1,3 +1,4 @@
+// fix-32: uurStaven: een lopend uur (r.lopend = tekst) krijgt een lichtere staaf en een regel in de tooltip.
 // fix-29: stroomprijs per uur (staven, huidig uur gemarkeerd, negatieve prijzen omlaag).
 // fix-22: zonStaven toont ook laden en ontladen van een thuisbatterij.
 // fix-20: staven per uur voor één dag uit de P1-meter (afname omhoog, teruglevering omlaag).
@@ -622,15 +623,15 @@ export function uurStaven(container, rijen, { eenheid, klasse, label, titel, min
   const y = d3.scaleLinear().domain([laag, hoog || 0.1]).nice().range([h - m.b, m.t]);
   const getal = nl.format(',.2f');
   svg.append('g').attr('class', 'as as-y').attr('transform', `translate(${m.l},0)`)
-    .call(d3.axisLeft(y).ticks(5).tickSize(-(breedte - m.l - m.r)).tickFormat(nl.format(',.1f')))
+    .call(d3.axisLeft(y).ticks(5).tickSize(-(breedte - m.l - m.r)).tickFormat(nl.format(hoog < 1 ? ',.2f' : ',.1f'))) // fix-32: kleine waarden met 2 decimalen
     .call((g) => g.select('.domain').remove());
   svg.append('text').attr('class', 'as-titel').attr('x', m.l).attr('y', m.t - 5).text(heeftMin ? `${titel}: boven van het net, onder teruggeleverd (${eenheid} per uur)` : `${titel} (${eenheid} per uur)`);
   const nul = y(0);
-  svg.append('g').selectAll('rect').data(rijen.filter((r) => r.plus > 0)).join('rect').attr('class', klasse)
+  svg.append('g').selectAll('rect').data(rijen.filter((r) => r.plus > 0)).join('rect').attr('class', (r) => (r.lopend ? `${klasse} lopend` : klasse))
     .attr('x', (r) => x(r.sleutel)).attr('width', x.bandwidth())
     .attr('y', (r) => y(r.plus)).attr('height', (r) => Math.max(0, nul - y(r.plus)));
   if (heeftMin) {
-    svg.append('g').selectAll('rect').data(rijen.filter((r) => r.min > 0)).join('rect').attr('class', 'zon-eigen')
+    svg.append('g').selectAll('rect').data(rijen.filter((r) => r.min > 0)).join('rect').attr('class', (r) => (r.lopend ? 'zon-eigen lopend' : 'zon-eigen'))
       .attr('x', (r) => x(r.sleutel)).attr('width', x.bandwidth())
       .attr('y', nul).attr('height', (r) => Math.max(0, y(-r.min) - nul));
   }
@@ -646,6 +647,7 @@ export function uurStaven(container, rijen, { eenheid, klasse, label, titel, min
       markering.attr('x', x(r.sleutel)).style('opacity', 1);
       const regels = [[`${r.uur}:00 tot ${r.uur + 1}:00`], [label, r.plus === null ? 'geen meting' : `${getal(r.plus)} ${eenheid}`]];
       if (heeftMin && r.min !== null) regels.push([minLabel, `${getal(r.min)} ${eenheid}`]);
+      if (r.lopend) regels.push([r.lopend]); // fix-32
       toonTip(event, regels);
     })
     .on('mouseleave', () => { markering.style('opacity', 0); verbergTip(); });

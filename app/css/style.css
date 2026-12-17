@@ -1,3 +1,4 @@
+/* fix-32: .lopend voor het lopende uur in de P1-uurgrafiek. */
 /* fix-29: Actuele stroomprijs: staven per uur. */
 /* fix-28: Actuele gasprijs: melding als alleen de laatst bekende (oudere) prijs er is. */
 /* fix-27: prijs per eenheid in kleine letters onder een bedrag in de offertetabel. */
@@ -252,6 +253,7 @@ h3.sub { font-size: 0.95rem; margin: 18px 0 4px; }
 }
 
 /* fix-17: Simulatie */
+.lopend { opacity: 0.45; } /* fix-32: lopend uur in de P1-uurgrafiek */
 .sim-gas { fill: var(--gas); } .sim-stroom { fill: var(--serie-4); } /* fix-18: gas en stroom apart */
 .segment.sim-nu { fill-opacity: 0.45; } /* fix-18: lichte staaf = nu, volle staaf = met warmtepomp */
 .sw-simgas { background: var(--gas); } .sw-simstroom { background: var(--serie-4); }

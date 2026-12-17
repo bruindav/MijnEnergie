@@ -4,6 +4,9 @@
 // t1/t2 = afname tarief 1 (dal) en 2 (normaal) in kWh, r1/r2 = teruglevering in kWh, gas = gasstand in m³.
 // De sleutel van een kwartier is de lokale kloktijd (Europe/Amsterdam) waarop de stand is genomen.
 //
+// fix-32: het lopende uur (laatste meting valt binnen een nog niet afgesloten uur) telt mee tot de laatste
+//         meting, zodat je vandaag per uur kunt volgen; zo'n uur krijgt tot = minuut van die meting.
+//
 // Dit bestand rekent alleen: standen -> verbruik per uur en per dag. Ophalen gebeurt in firebase.js.
 // Rekenregels (ook in docs/rekenregels.md):
 // - Verbruik van dag D = stand om 00:00 op D+1 − stand om 00:00 op D.
@@ -150,14 +153,24 @@ export function laatsteMeting(per) {
   return { dag, min: lijst[lijst.length - 1].min };
 }
 
-/** Verbruik per uur van één dag: [{uur, sleutel, stroom, terug, gas}] (null waar een stand ontbreekt). */
+/**
+ * Verbruik per uur van één dag: [{uur, sleutel, stroom, terug, gas, tot}] (null waar een stand ontbreekt).
+ * fix-32: is het uur nog niet af (geen stand op het volgende hele uur en geen latere meting), dan telt het
+ * tot de laatste meting binnen dat uur; tot = minuut van die meting (anders null).
+ */
 export function urenVanDag(per, dag) {
   const vandaag = per.get(dag) || [];
   const morgen = per.get(volgendeDag(dag)) || [];
+  const laatsteVandaag = vandaag.length && !morgen.length ? vandaag[vandaag.length - 1] : null;
   const uit = [];
   for (let uur = 0; uur < 24; uur++) {
     const a = op(vandaag, uur * 60);
-    const b = uur === 23 ? op(morgen, 0) : op(vandaag, (uur + 1) * 60);
+    let b = uur === 23 ? op(morgen, 0) : op(vandaag, (uur + 1) * 60);
+    let tot = null;
+    if (a && !b && laatsteVandaag && laatsteVandaag.min > a.min && laatsteVandaag.min < (uur + 1) * 60) {
+      b = laatsteVandaag;
+      tot = laatsteVandaag.min;
+    }
     const v = (r) => (a && b ? verschil(a, b, r) : null);
     const som = (x, y) => (x === null && y === null ? null : rond(Math.max(0, (x ?? 0) + (y ?? 0))));
     const gasUur = v('gas');
@@ -167,7 +180,17 @@ export function urenVanDag(per, dag) {
       stroom: som(v('t1'), v('t2')),
       terug: som(v('r1'), v('r2')),
       gas: gasUur === null ? null : rond(Math.max(0, gasUur)),
+      tot,
     });
   }
   return uit;
+}
+
+/** fix-32: totaal van de uren (alleen uren met een meting): {stroom, terug, gas, uren}. */
+export function somVanUren(uren) {
+  const tel = (k) => {
+    const w = uren.map((u) => u[k]).filter((x) => x !== null);
+    return w.length ? rond(w.reduce((a, b) => a + b, 0)) : null;
+  };
+  return { stroom: tel('stroom'), terug: tel('terug'), gas: tel('gas'), uren: uren.filter((u) => u.stroom !== null || u.gas !== null).length };
 }
