@@ -5,6 +5,9 @@
 # De hardware-instellingen (P1 op GPIO20, geïnverteerd, 115200 baud; led op GPIO8) komen uit de
 # configuratie van de fabrikant: https://github.com/zuidwijk/SlimmeLezer/blob/main/Mini/config.yaml
 # Geheimen (wifi, UID, sleutel) staan in secrets.yaml naast dit bestand; dat bestand gaat NOOIT in de repo.
+# fix-33: betrouwbaarder: elk kwartier gaat eerst in een wachtrij (max. 2 dagen in het geheugen) en wordt
+#   verstuurd tot Firestore het bevestigt; mislukt het, dan opnieuw na 1 minuut (bij een fout van Firestore
+#   na 5 minuten). Op de webpagina: Laatste verzending, Wachtrij, Bedrijfstijd, Herstartreden, Vrij geheugen.
 # fix-31: logboek op afstand: versleutelde api (python -m esphome logs ... --device <IP>) en een webpagina
 #   met inlog (http://<IP>/) die het logboek live toont. Extra logregels over P1-telegrammen en de
 #   Firestore-antwoorden, en een knop "Nu naar Firestore sturen" om niet op het kwartier te hoeven wachten.
@@ -18,7 +21,7 @@ substitutions:
 
 esphome:
   name: ${device_name}
-  comment: "SlimmeLezer Mini met MijnEnergie-firmware (fix-31)"
+  comment: "SlimmeLezer Mini met MijnEnergie-firmware (fix-33)"
   platformio_options:
     board_build.flash_mode: dio
 
@@ -80,7 +83,7 @@ time:
       - seconds: 5
         minutes: /15
         then:
-          - script.execute: schrijf_kwartier
+          - script.execute: neem_kwartier # fix-33: eerst in de wachtrij
 
 uart:
   - id: p1_uart
@@ -124,10 +127,34 @@ sensor:
             id(laatste_telegram) = millis();
   - platform: wifi_signal
     name: "Wifi-signaal"
-    update_interval: 300s
+    update_interval: 60s
+  # fix-33: diagnose op de webpagina. Springt de bedrijfstijd steeds terug, dan herstart de Mini (voeding?).
+  - platform: uptime
+    name: "Bedrijfstijd"
+    update_interval: 60s
+  - platform: debug
+    free:
+      name: "Vrij geheugen"
+  - platform: template
+    name: "Wachtrij (kwartieren)"
+    accuracy_decimals: 0
+    update_interval: 15s
+    lambda: return (float) id(wachtrij).size();
+
+# fix-33: herstartreden (bijv. brownout = te weinig stroom) en geheugen.
+debug:
+  update_interval: 60s
 
 # fix-31: IP-adres zichtbaar op de webpagina.
 text_sensor:
+  # fix-33: wat er bij de laatste poging gebeurde, zonder dat je het logboek hoeft te lezen.
+  - platform: template
+    id: laatste_verzending
+    name: "Laatste verzending"
+    update_interval: never
+  - platform: debug
+    reset_reason:
+      name: "Herstartreden"
   - platform: wifi_info
     ip_address:
       name: "IP-adres"
@@ -144,10 +171,22 @@ button:
     name: "Nu naar Firestore sturen"
     on_press:
       - logger.log: "Handmatig versturen gestart"
-      - script.execute: schrijf_kwartier
+      - script.execute: neem_kwartier
 
 # fix-31: elke minuut een statusregel, zodat in het logboek meteen te zien is of er P1-gegevens binnenkomen.
 interval:
+  # fix-33: elke 15 s de wachtrij proberen te versturen (als er iets in staat en het wachten voorbij is).
+  - interval: 15s
+    then:
+      - if:
+          condition:
+            and:
+              - wifi.connected:
+              - not:
+                  script.is_running: verstuur
+              - lambda: return !id(wachtrij).empty() && (int32_t) (millis() - id(volgende_poging)) >= 0;
+          then:
+            - script.execute: verstuur
   - interval: 60s
     then:
       - lambda: |-
@@ -160,6 +199,7 @@ interval:
             if (sec > 120) ESP_LOGW("p1", "Al %u s geen nieuw P1-telegram.", (unsigned) sec);
           }
           if (!id(klok).now().is_valid()) ESP_LOGW("p1", "Klok nog niet gelijk (geen internet of NTP geblokkeerd?)");
+          if (!id(wachtrij).empty()) ESP_LOGI("p1", "Wachtrij: %u kwartier(en) nog te versturen, oudste %s", (unsigned) id(wachtrij).size(), id(wachtrij).front().substr(0, 16).c_str());
 
 globals:
   - id: dag
@@ -177,6 +217,20 @@ globals:
     type: uint32_t
     restore_value: false
     initial_value: '0'
+  # fix-33: wachtrij met "JJJJ-MM-DD|qUUMM|t1|t2|r1|r2|gas" (leeg = geen waarde) en de waarden van de poging.
+  - id: wachtrij
+    type: std::vector<std::string>
+    restore_value: false
+  - id: bezig
+    type: std::string
+    restore_value: false
+  - id: w
+    type: std::array<float, 5>
+    restore_value: false
+  - id: volgende_poging
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
 
 http_request:
   timeout: 15s
@@ -185,29 +239,60 @@ http_request:
   useragent: MijnEnergie-P1
 
 script:
-  - id: schrijf_kwartier
+  # fix-33: neemt de meterstanden van dit kwartier en zet ze in de wachtrij.
+  - id: neem_kwartier
+    mode: queued
+    then:
+      - lambda: |-
+          auto nu = id(klok).now();
+          if (!nu.is_valid()) { ESP_LOGW("p1", "Nog geen geldige tijd; kwartier overgeslagen"); id(laatste_verzending).publish_state("Kwartier overgeslagen: klok nog niet gelijk"); return; }
+          if (isnan(id(t1).state) && isnan(id(t2).state) && isnan(id(gas).state)) {
+            ESP_LOGW("p1", "Nog geen P1-gegevens; kwartier overgeslagen");
+            id(laatste_verzending).publish_state("Kwartier overgeslagen: nog geen P1-gegevens");
+            return;
+          }
+          char regel[128];
+          auto g = [](float v, char *buf, size_t n) { if (isnan(v)) buf[0] = 0; else snprintf(buf, n, "%.3f", v); };
+          char a[16], b[16], c[16], d[16], e[16];
+          g(id(t1).state, a, 16); g(id(t2).state, b, 16); g(id(r1).state, c, 16); g(id(r2).state, d, 16); g(id(gas).state, e, 16);
+          snprintf(regel, sizeof(regel), "%04d-%02d-%02d|q%02d%02d|%s|%s|%s|%s|%s",
+            nu.year, nu.month, nu.day_of_month, nu.hour, (nu.minute / 15) * 15, a, b, c, d, e);
+          auto &q = id(wachtrij);
+          std::string sleutel = std::string(regel).substr(0, 16);
+          // Zelfde kwartier al in de rij (bijv. knop)? Dan vervangen door de nieuwste standen.
+          for (auto &x : q) if (x.compare(0, 16, sleutel) == 0) { x = regel; return; }
+          q.push_back(regel);
+          if (q.size() > 192) { ESP_LOGW("p1", "Wachtrij vol; oudste kwartier %s vervalt", q.front().substr(0, 16).c_str()); q.erase(q.begin()); }
+          id(volgende_poging) = millis(); // nieuw kwartier: meteen proberen
+          ESP_LOGI("p1", "Kwartier %s in de wachtrij (%u)", sleutel.c_str(), (unsigned) q.size());
+
+  # fix-33: verstuurt het oudste kwartier uit de wachtrij; pas na HTTP 200 gaat het eruit.
+  - id: verstuur
     mode: single
     then:
       - if:
           condition:
             lambda: |-
-              auto nu = id(klok).now();
-              if (!nu.is_valid()) { ESP_LOGW("p1", "Nog geen geldige tijd; kwartier overgeslagen"); return false; }
-              if (isnan(id(t1).state) && isnan(id(t2).state) && isnan(id(gas).state)) { ESP_LOGW("p1", "Nog geen P1-gegevens; kwartier overgeslagen"); return false; }
-              char d[11]; char q[6];
-              snprintf(d, sizeof(d), "%04d-%02d-%02d", nu.year, nu.month, nu.day_of_month);
-              snprintf(q, sizeof(q), "q%02d%02d", nu.hour, (nu.minute / 15) * 15);
-              id(dag) = d;
-              id(kwartier) = q;
-              ESP_LOGI("p1", "Versturen naar Firestore: %s %s", d, q);
+              if (id(wachtrij).empty()) return false;
+              id(bezig) = id(wachtrij).front();
+              const std::string &r = id(bezig);
+              size_t p = r.find('|', 11);  // na de dag en het kwartier
+              for (int i = 0; i < 5; i++) {
+                size_t start = p + 1;
+                p = r.find('|', start);
+                std::string v = r.substr(start, p == std::string::npos ? std::string::npos : p - start);
+                id(w)[i] = v.empty() ? NAN : strtof(v.c_str(), nullptr);
+              }
+              ESP_LOGI("p1", "Versturen naar Firestore: %s", r.substr(0, 16).c_str());
               return true;
           then:
             - http_request.send:
                 method: PATCH
                 url: !lambda |-
+                  const std::string &r = id(bezig);
                   return std::string("https://firestore.googleapis.com/v1/projects/${firebase_project}/databases/(default)/documents/gebruikers/")
-                    + "${firebase_uid}" + "/p1/" + id(dag)
-                    + "?updateMask.fieldPaths=sleutel&updateMask.fieldPaths=kwartieren." + id(kwartier)
+                    + "${firebase_uid}" + "/p1/" + r.substr(0, 10)
+                    + "?updateMask.fieldPaths=sleutel&updateMask.fieldPaths=kwartieren." + r.substr(11, 5)
                     + "&key=${firebase_api_key}";
                 request_headers:
                   Content-Type: application/json
@@ -215,27 +300,38 @@ script:
                 capture_response: true
                 max_response_buffer_size: 1kB
                 json: |-
+                  static const char *namen[5] = {"t1", "t2", "r1", "r2", "gas"};
                   root["fields"]["sleutel"]["stringValue"] = "${p1_sleutel}";
-                  JsonObject k = root["fields"]["kwartieren"]["mapValue"]["fields"][id(kwartier)]["mapValue"]["fields"].to<JsonObject>();
-                  if (!isnan(id(t1).state)) k["t1"]["doubleValue"] = id(t1).state;
-                  if (!isnan(id(t2).state)) k["t2"]["doubleValue"] = id(t2).state;
-                  if (!isnan(id(r1).state)) k["r1"]["doubleValue"] = id(r1).state;
-                  if (!isnan(id(r2).state)) k["r2"]["doubleValue"] = id(r2).state;
-                  if (!isnan(id(gas).state)) k["gas"]["doubleValue"] = id(gas).state;
+                  JsonObject k = root["fields"]["kwartieren"]["mapValue"]["fields"][id(bezig).substr(11, 5)]["mapValue"]["fields"].to<JsonObject>();
+                  for (int i = 0; i < 5; i++) if (!isnan(id(w)[i])) k[namen[i]]["doubleValue"] = id(w)[i];
                 on_response:
                   then:
                     - lambda: |-
+                        std::string wat = id(bezig).substr(0, 16);
+                        char tijd[6] = "--:--";
+                        auto nu = id(klok).now();
+                        if (nu.is_valid()) snprintf(tijd, sizeof(tijd), "%02d:%02d", nu.hour, nu.minute);
                         if (response->status_code == 200) {
-                          ESP_LOGI("p1", "Kwartier %s %s opgeslagen (HTTP 200)", id(dag).c_str(), id(kwartier).c_str());
+                          auto &q = id(wachtrij);
+                          if (!q.empty() && q.front() == id(bezig)) q.erase(q.begin());
+                          id(volgende_poging) = millis();
+                          ESP_LOGI("p1", "Kwartier %s opgeslagen (HTTP 200), nog %u in de wachtrij", wat.c_str(), (unsigned) q.size());
+                          id(laatste_verzending).publish_state(std::string(tijd) + " OK: " + wat);
                         } else {
                           // fix-31: toon de foutmelding van Firestore. 403 = regels: UID of p1_sleutel klopt niet,
                           // of de regels zijn niet gepubliceerd. 400 = ongeldige api-sleutel of verzoek. 404 = project/database.
-                          ESP_LOGW("p1", "Firestore gaf HTTP %d voor %s %s", response->status_code, id(dag).c_str(), id(kwartier).c_str());
+                          ESP_LOGW("p1", "Firestore gaf HTTP %d voor %s; opnieuw over 5 minuten", response->status_code, wat.c_str());
                           if (response->status_code == 403) ESP_LOGW("p1", "403: controleer firebase_uid en p1_sleutel tegen de Firestore-regels, en of de regels gepubliceerd zijn.");
                           ESP_LOGW("p1", "Antwoord: %.400s", body.c_str());
+                          id(volgende_poging) = millis() + 5 * 60 * 1000;
+                          id(laatste_verzending).publish_state(std::string(tijd) + " FOUT HTTP " + std::to_string(response->status_code) + ": " + wat);
                         }
                 on_error:
                   then:
-                    - logger.log:
-                        level: WARN
-                        format: "Versturen naar Firestore mislukt: geen verbinding (geen internet, DNS of https geblokkeerd op het IoT-netwerk?)"
+                    - lambda: |-
+                        ESP_LOGW("p1", "Versturen naar Firestore mislukt: geen verbinding (internet, DNS of https geblokkeerd?); opnieuw over 1 minuut");
+                        id(volgende_poging) = millis() + 60 * 1000;
+                        char tijd[6] = "--:--";
+                        auto nu = id(klok).now();
+                        if (nu.is_valid()) snprintf(tijd, sizeof(tijd), "%02d:%02d", nu.hour, nu.minute);
+                        id(laatste_verzending).publish_state(std::string(tijd) + " geen verbinding met Firestore; opnieuw over 1 min");

@@ -1,3 +1,4 @@
+<!-- fix-33: wachtrij met opnieuw proberen en diagnose op de webpagina. -->
 <!-- fix-31: logboek op afstand (api met encryptiesleutel, web_server met inlog) toegevoegd. -->
 <!-- fix-30: stappen afgestemd op de installatie onder Windows; uitgebreide uitleg in app/help.html#p1-mini. -->
 <!-- fix-20: P1-meter koppelen (SlimmeLezer Mini schrijft rechtstreeks naar Firestore). -->
@@ -36,6 +37,8 @@ De firmware heeft een versleutelde `api` (sleutel `api_sleutel`) en een webpagin
 - Bijwerken via wifi: `python -m esphome run mijnenergie-p1.yaml --device <IP>`
 - Logboek: `python -m esphome logs mijnenergie-p1.yaml --device <IP>`, of in de browser `http://<IP>/` (met knop "Nu naar Firestore sturen").
 Elke minuut staat er een P1-statusregel in het logboek; bij een Firestore-fout de HTTP-status en het antwoord. Uitleg: `app/help.html#p1-logboek`.
+
+Vanaf fix-33 gaat elk kwartier eerst in een wachtrij in het geheugen (max. 192 = 2 dagen) en wordt het pas na HTTP 200 verwijderd; bij geen verbinding opnieuw na 1 min, bij een Firestore-fout na 5 min. Diagnose op de webpagina: Laatste verzending, Wachtrij, Bedrijfstijd, Herstartreden, Vrij geheugen.
 
 De oorspronkelijke firmware van de fabrikant (voor Home Assistant) is altijd terug te zetten via https://www.zuidwijk.com/esphome/.
 
