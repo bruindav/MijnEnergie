@@ -1,3 +1,4 @@
+<!-- fix-31: logboek op afstand (api met encryptiesleutel, web_server met inlog) toegevoegd. -->
 <!-- fix-30: stappen afgestemd op de installatie onder Windows; uitgebreide uitleg in app/help.html#p1-mini. -->
 <!-- fix-20: P1-meter koppelen (SlimmeLezer Mini schrijft rechtstreeks naar Firestore). -->
 # P1-meter koppelen
@@ -29,6 +30,12 @@ Stap-voor-stap uitleg voor niet-programmeurs, met probleemoplossing: de helppagi
 3. Vul in `secrets.yaml` in: wifi, UID, API-sleutel (uit `app/js/firebase-config.js`), p1-sleutel, `ap_password` (noodnetwerk als wifi niet lukt) en `ota_password` (beveiligt updates via wifi). De laatste twee verzin je zelf.
 4. Sluit de Mini met USB-C aan en voer **in die map** uit: `python -m esphome run mijnenergie-p1.yaml` (of `py -m esphome …`; zonder `esphome/` voor de bestandsnaam). De eerste compile duurt minuten. Latere updates gaan via wifi met hetzelfde commando.
 5. Steek de Mini in de splitter. Na het eerste volle kwartier verschijnen metingen bij Gegevens → P1-meter. In het logboek (`python -m esphome logs mijnenergie-p1.yaml`) zie je elk kwartier "Kwartier … opgeslagen".
+
+## Logboek op afstand (fix-31)
+De firmware heeft een versleutelde `api` (sleutel `api_sleutel`) en een webpagina met inlog (`web_gebruiker`, `web_wachtwoord`). Zoek het IP-adres van de Mini in de router (mDNS `mijnenergie-p1.local` werkt niet tussen het IoT- en hoofdnetwerk van een Deco):
+- Bijwerken via wifi: `python -m esphome run mijnenergie-p1.yaml --device <IP>`
+- Logboek: `python -m esphome logs mijnenergie-p1.yaml --device <IP>`, of in de browser `http://<IP>/` (met knop "Nu naar Firestore sturen").
+Elke minuut staat er een P1-statusregel in het logboek; bij een Firestore-fout de HTTP-status en het antwoord. Uitleg: `app/help.html#p1-logboek`.
 
 De oorspronkelijke firmware van de fabrikant (voor Home Assistant) is altijd terug te zetten via https://www.zuidwijk.com/esphome/.
 

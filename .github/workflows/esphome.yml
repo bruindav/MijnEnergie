@@ -1,0 +1,41 @@
+# fix-31: bouwt de P1-firmware (esphome/mijnenergie-p1.yaml) met nep-geheimen, zodat fouten in de
+# C++-lambda's al in de pull request zichtbaar zijn en niet pas op de pc van de gebruiker.
+name: ESPHome-firmware
+
+on:
+  pull_request:
+    paths: ['esphome/**', '.github/workflows/esphome.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bouw:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: ESPHome installeren
+        run: pip install esphome
+      - name: Nep-secrets maken (nooit echte waarden)
+        working-directory: esphome
+        run: |
+          cat > secrets.yaml <<EOS
+          wifi_ssid: "test"
+          wifi_password: "testtest"
+          ap_password: "testtest"
+          ota_password: "test"
+          firebase_uid: "test-uid"
+          firebase_api_key: "test-key"
+          p1_sleutel: "test-sleutel"
+          api_sleutel: "$(openssl rand -base64 32)"
+          web_gebruiker: "test"
+          web_wachtwoord: "test"
+          EOS
+      - name: Firmware bouwen
+        working-directory: esphome
+        run: esphome compile mijnenergie-p1.yaml
