@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- fix-33: help: wachtrij, diagnose op de webpagina van de Mini (Laatste verzending, Herstartreden, Bedrijfstijd). -->
 <!-- fix-32: P1-uitleg: verbruik per uur van vandaag staat bij Verbruik. -->
 <!-- fix-31: sectie Logboek op afstand bekijken (via IP-adres, webpagina met inlog) en nieuwe velden in secrets.yaml. -->
 <!-- fix-30: aparte sectie SlimmeLezer Mini installeren (stap voor stap, Windows) met probleemoplossing. -->
@@ -212,6 +213,13 @@
       <li><i>Firestore gaf HTTP 403</i>: de Firestore-regels weigeren. Vergelijk <code>firebase_uid</code> en <code>p1_sleutel</code> met de regels en publiceer ze opnieuw. Op de regel <i>Antwoord:</i> staat de reden van Firestore.</li>
       <li><i>Versturen naar Firestore mislukt: geen verbinding</i>: de Mini komt niet op internet.</li>
       <li><i>Klok nog niet gelijk</i>: de Mini kan de tijd niet ophalen, dus hij weet niet welk kwartier het is.</li>
+    </ul>
+    <p><b>Op de webpagina van de Mini</b> (vanaf fix-33) zie je ook zonder logboek hoe het gaat: <!-- fix-33 --></p>
+    <ul>
+      <li><i>Laatste verzending</i>: tijd en uitkomst van de laatste poging, bijvoorbeeld <i>14:15 OK: 2026-12-17|q1415</i>.</li>
+      <li><i>Wachtrij (kwartieren)</i>: hoeveel kwartieren nog verstuurd moeten worden. Lukt versturen even niet, dan bewaart de Mini ze (tot 2 dagen) en probeert hij het elke minuut opnieuw. Ze komen er later dus alsnog bij. Bij een herstart is de wachtrij wel leeg.</li>
+      <li><i>Bedrijfstijd</i>: hoe lang de Mini al aan staat. Begint die steeds opnieuw bij 0, dan herstart hij. Staat bij <i>Herstartreden</i> iets met <b>brownout</b>, dan krijgt hij te weinig stroom uit de P1-poort: sluit hem dan aan op een USB-C-telefoonlader.</li>
+      <li><i>Wifi-signaal</i>: lager dan ongeveer −80 dBm is zwak; zet dan een Deco dichter bij de meterkast.</li>
     </ul>
     <p class="doc-tip">Je wachtwoorden en de <code>api_sleutel</code> staan alleen in <code>secrets.yaml</code> op je pc. Zonder wachtwoord kan niemand op je netwerk het logboek zien of de Mini bedienen.</p>
 
