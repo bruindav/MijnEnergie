@@ -1,3 +1,5 @@
+# fix-34: pakketnaam per poging, zodat "Re-run" werkt (anders 2x "github-pages" in dezelfde run), en
+#         publiceren na een halve minuut nog eens proberen als GitHub even hapert.
 # fix-29: haalt ook de stroomprijs per uur op (data/stroomprijzen.json), met de vorige als terugval.
 # fix-28: vaker proberen (GitHub start geplande runs soms uren later of slaat ze over) en de laatst
 #         gepubliceerde gasprijzen bewaren als het ophalen mislukt.
@@ -31,7 +33,7 @@ jobs:
     runs-on: ubuntu-latest
     environment:
       name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+      url: ${{ steps.deployment.outputs.page_url || steps.deployment2.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -51,6 +53,19 @@ jobs:
             --stroom _site/data/stroomprijzen.json --stroom-vorige /tmp/vorige-stroomprijzen.json
       - uses: actions/upload-pages-artifact@v3
         with:
+          name: github-pages-${{ github.run_attempt }}
           path: _site
       - id: deployment
         uses: actions/deploy-pages@v4
+        continue-on-error: true
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
+      - name: Wachten voor tweede poging
+        if: steps.deployment.outcome == 'failure'
+        run: sleep 30
+      - id: deployment2
+        name: Publiceren, tweede poging
+        if: steps.deployment.outcome == 'failure'
+        uses: actions/deploy-pages@v4
+        with:
+          artifact_name: github-pages-${{ github.run_attempt }}
