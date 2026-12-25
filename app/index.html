@@ -87,14 +87,25 @@
       </div>
       <!-- fix-32: verbruik per uur uit de P1-meter, ook van de lopende dag. Alleen met P1-meter (eigenaar, ingelogd). -->
       <details class="card fold" id="p1-uur-kaart" open hidden>
-        <summary><h2>Per uur uit de P1-meter</h2></summary>
+        <summary><h2>Stroom en gas uit de P1-meter</h2></summary>
+        <!-- fix-35: Dag, Week, Maand, Jaar en het vermogen per kwartier. -->
+        <div class="bar">
+          <div class="seg" role="group" aria-label="Periode van de P1-grafieken" id="kies-p1-soort">
+            <button type="button" data-waarde="dag" class="aan" aria-pressed="true">Dag</button>
+            <button type="button" data-waarde="week" aria-pressed="false">Week</button>
+            <button type="button" data-waarde="maand" aria-pressed="false">Maand</button>
+            <button type="button" data-waarde="jaar" aria-pressed="false">Jaar</button>
+          </div>
+        </div>
         <div class="bar">
           <button type="button" class="knop" id="knop-p1-vorige" aria-label="Vorige dag">◀</button>
-          <label class="fld-inline">Dag <input type="date" id="in-p1-dag"></label>
+          <label class="fld-inline" id="p1-dag-veld">Dag <input type="date" id="in-p1-dag"></label>
+          <span class="p1-periode" id="p1-periode" aria-live="polite" hidden></span>
           <button type="button" class="knop" id="knop-p1-volgende" aria-label="Volgende dag">▶</button>
           <button type="button" class="knop" id="knop-p1-vandaag">Vandaag</button>
         </div>
         <div class="tiles" id="p1-tegels"></div>
+        <div class="chart" id="grafiek-p1-vermogen"></div>
         <div class="chart" id="grafiek-p1-stroom"></div>
         <div class="chart" id="grafiek-p1-gas"></div>
         <p class="muted klein" id="p1-uur-status" role="status" aria-live="polite"></p>
@@ -828,7 +839,7 @@
         <button type="button" class="knop primair" id="knop-p1">Bijwerken uit P1-meter</button>
       </div>
       <p class="melding" id="melding-p1" role="status" aria-live="polite"></p>
-      <p class="muted klein">Verbruik per uur, ook van vandaag tot nu, zie je bij <a href="#" data-actie="naar-verbruik">Verbruik → Per uur uit de P1-meter</a>. Bij Gas en Stroom komt een dag erbij zodra hij voorbij is. <!-- fix-32 --></p>
+      <p class="muted klein">Verbruik per uur, ook van vandaag tot nu, zie je bij <a href="#" data-actie="naar-verbruik">Verbruik → Stroom en gas uit de P1-meter</a>. Bij Gas en Stroom komt een dag erbij zodra hij voorbij is. <!-- fix-32 --></p>
     </div>
 
     <div class="card">

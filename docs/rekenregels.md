@@ -116,3 +116,8 @@ Bron: kwartierstanden die de SlimmeLezer Mini in Firestore zet (zie docs/p1-mete
 - **Meterwissel:** daalt een register tussen twee kwartieren, dan wordt die dag overgeslagen en gemeld.
 - **Per uur:** stand op het hele uur erna − stand op het hele uur; ontbreekt er een, dan blijft dat uur leeg.
 - **Samenvoegen:** P1-dagen vullen alleen dagen aan die nog ontbreken; dagen uit een import van de leverancier (met kosten) blijven staan.
+
+## P1-grafieken per dag, week, maand en jaar (fix-35)
+Code: `vermogenVanDag` in app/js/p1.js en app/js/overzicht.js.
+- **Vermogen (W):** verschil tussen twee opeenvolgende standen × 60.000 / minuten ertussen. Een gat van meer dan 60 minuten of een dalende stand blijft leeg. Kortere pieken dan een kwartier zijn niet te zien.
+- **Vergelijken:** week met de week ervoor, maand en jaar met dezelfde datums een jaar eerder. Alleen dagen die voorbij zijn en in beide periodes gemeten zijn, tellen mee.
