@@ -1,3 +1,4 @@
+// fix-35: vermogenLijn (watt per kwartier) en overzichtStaven (week, maand, jaar) voor de P1-kaart.
 // fix-32: uurStaven: een lopend uur (r.lopend = tekst) krijgt een lichtere staaf en een regel in de tooltip.
 // fix-29: stroomprijs per uur (staven, huidig uur gemarkeerd, negatieve prijzen omlaag).
 // fix-22: zonStaven toont ook laden en ontladen van een thuisbatterij.
@@ -625,7 +626,7 @@ export function uurStaven(container, rijen, { eenheid, klasse, label, titel, min
   svg.append('g').attr('class', 'as as-y').attr('transform', `translate(${m.l},0)`)
     .call(d3.axisLeft(y).ticks(5).tickSize(-(breedte - m.l - m.r)).tickFormat(nl.format(hoog < 1 ? ',.2f' : ',.1f'))) // fix-32: kleine waarden met 2 decimalen
     .call((g) => g.select('.domain').remove());
-  svg.append('text').attr('class', 'as-titel').attr('x', m.l).attr('y', m.t - 5).text(heeftMin ? `${titel}: boven van het net, onder teruggeleverd (${eenheid} per uur)` : `${titel} (${eenheid} per uur)`);
+  svg.append('text').attr('class', 'as-titel').attr('x', m.l).attr('y', m.t - 5).text(heeftMin ? `${titel} (${eenheid} per uur), onder nul: teruggeleverd` : `${titel} (${eenheid} per uur)`);
   const nul = y(0);
   svg.append('g').selectAll('rect').data(rijen.filter((r) => r.plus > 0)).join('rect').attr('class', (r) => (r.lopend ? `${klasse} lopend` : klasse))
     .attr('x', (r) => x(r.sleutel)).attr('width', x.bandwidth())
@@ -697,5 +698,109 @@ export function stroomUurStaven(container, rijen, { label, tipRegels }) {
     .attr('x', (r) => x(r.sleutel) - (x.step() * x.paddingInner()) / 2).attr('width', x.step())
     .attr('y', m.t).attr('height', h - m.t - m.b)
     .on('mousemove', (event, r) => { markering.attr('x', x(r.sleutel)).style('opacity', 1); toonTip(event, tipRegels(r)); })
+    .on('mouseleave', () => { markering.style('opacity', 0); verbergTip(); });
+}
+
+const klok = (min) => `${String(Math.floor(min / 60)).padStart(2, '0')}:${String(min % 60).padStart(2, '0')}`;
+
+/** fix-35: vermogen door de dag. punten: [{van, tot, afname, terug}] in minuten en watt (zie vermogenVanDag). */
+export function vermogenLijn(container, punten) {
+  const root = d3.select(container);
+  root.selectAll('*').remove();
+  if (!punten.some((p) => p.afname !== null)) { leeg(container, 'Geen metingen voor deze dag.'); return; }
+  const { breedte } = maat(container);
+  const h = 260;
+  const m = { l: 52, r: 12, t: 18, b: 28 };
+  const heeftTerug = punten.some((p) => (p.terug ?? 0) > 0);
+  const x = d3.scaleLinear().domain([0, 1440]).range([m.l, breedte - m.r]);
+  const y = d3.scaleLinear().domain([heeftTerug ? -d3.max(punten, (p) => p.terug ?? 0) : 0, Math.max(100, d3.max(punten, (p) => p.afname ?? 0))])
+    .nice().range([h - m.b, m.t]);
+  const svg = root.append('svg').attr('viewBox', `0 0 ${breedte} ${h}`).attr('width', '100%')
+    .attr('role', 'img').attr('aria-label', 'Gemiddeld vermogen per kwartier');
+  svg.append('g').attr('class', 'as as-y').attr('transform', `translate(${m.l},0)`)
+    .call(d3.axisLeft(y).ticks(5).tickSize(-(breedte - m.l - m.r)).tickFormat(nl.format(',.0f')))
+    .call((g) => g.select('.domain').remove());
+  svg.append('text').attr('class', 'as-titel').attr('x', m.l).attr('y', m.t - 7)
+    .text(heeftTerug ? 'Vermogen (watt), onder nul: teruggeleverd' : 'Vermogen (watt), gemiddeld per kwartier');
+  // Traplijn: elk kwartier is een gemiddelde, dus geen schuine lijn tussen de punten. Een gat breekt de lijn.
+  const trap = (k, teken) => punten.flatMap((p, i) => {
+    const gat = i > 0 && punten[i - 1].tot !== p.van ? [{ x: p.van, y: null }] : [];
+    const w = p[k] === null ? null : teken * p[k];
+    return [...gat, { x: p.van, y: w }, { x: p.tot, y: w }];
+  });
+  const vlak = d3.area().defined((d) => d.y !== null).x((d) => x(d.x)).y0(y(0)).y1((d) => y(d.y));
+  const lijn = d3.line().defined((d) => d.y !== null).x((d) => x(d.x)).y((d) => y(d.y));
+  for (const [k, teken, naam] of heeftTerug ? [['afname', 1, 'afname'], ['terug', -1, 'terug']] : [['afname', 1, 'afname']]) {
+    const reeks = trap(k, teken);
+    svg.append('path').datum(reeks).attr('class', `p1-vlak ${naam}`).attr('d', vlak);
+    svg.append('path').datum(reeks).attr('class', `lijn p1-lijn ${naam}`).attr('d', lijn);
+  }
+  svg.append('g').attr('class', 'as as-x').attr('transform', `translate(0,${h - m.b})`)
+    .call(d3.axisBottom(x).tickValues(d3.range(0, 1441, breedte < 480 ? 360 : 180)).tickFormat(klok).tickSizeOuter(0));
+  const wijzer = svg.append('line').attr('class', 'hover-lijn').attr('y1', m.t).attr('y2', h - m.b).style('opacity', 0);
+  svg.append('rect').attr('class', 'raak').attr('x', m.l).attr('y', m.t).attr('width', breedte - m.l - m.r).attr('height', h - m.t - m.b)
+    .on('mousemove', (event) => {
+      const min = x.invert(d3.pointer(event)[0]);
+      const p = punten.find((q) => min >= q.van && min < q.tot);
+      if (!p) { wijzer.style('opacity', 0); verbergTip(); return; }
+      const midden = x((p.van + p.tot) / 2);
+      wijzer.attr('x1', midden).attr('x2', midden).style('opacity', 1);
+      const w = (v) => (v === null ? 'geen meting' : `${nl.format(',.0f')(v)} W`);
+      const regels = [[`${klok(p.van)} tot ${klok(p.tot)}`], ['Van het net', w(p.afname)]];
+      if (heeftTerug) regels.push(['Teruggeleverd', w(p.terug)]);
+      toonTip(event, regels);
+    })
+    .on('mouseleave', () => { wijzer.style('opacity', 0); verbergTip(); });
+}
+
+/** fix-35: staven per dag (week, maand) of per maand (jaar). rijen: [{sleutel, plus, min, lopend}]. */
+export function overzichtStaven(container, rijen, { soort, eenheid, klasse, label, titel }) {
+  const root = d3.select(container);
+  root.selectAll('*').remove();
+  if (!rijen.some((r) => r.plus !== null)) { leeg(container, `Geen metingen voor ${titel.toLowerCase()} in deze periode.`); return; }
+  const { breedte } = maat(container);
+  const h = 230;
+  const m = { l: 52, r: 12, t: 18, b: 28 };
+  const heeftMin = rijen.some((r) => (r.min ?? 0) > 0);
+  const x = d3.scaleBand().domain(rijen.map((r) => r.sleutel)).range([m.l, breedte - m.r]).paddingInner(0.2);
+  const hoog = d3.max(rijen, (r) => r.plus ?? 0) || 0.1;
+  const y = d3.scaleLinear().domain([heeftMin ? -d3.max(rijen, (r) => r.min ?? 0) : 0, hoog]).nice().range([h - m.b, m.t]);
+  const per = soort === 'jaar' ? 'maand' : 'dag';
+  const svg = root.append('svg').attr('viewBox', `0 0 ${breedte} ${h}`).attr('width', '100%')
+    .attr('role', 'img').attr('aria-label', `${label} per ${per}`);
+  svg.append('g').attr('class', 'as as-y').attr('transform', `translate(${m.l},0)`)
+    .call(d3.axisLeft(y).ticks(5).tickSize(-(breedte - m.l - m.r)).tickFormat(nl.format(hoog < 5 ? ',.1f' : ',.0f')))
+    .call((g) => g.select('.domain').remove());
+  svg.append('text').attr('class', 'as-titel').attr('x', m.l).attr('y', m.t - 7)
+    .text(heeftMin ? `${titel} (${eenheid} per ${per}), onder nul: teruggeleverd` : `${titel} (${eenheid} per ${per})`);
+  const nul = y(0);
+  const staaf = (reeks, kl, boven) => svg.append('g').selectAll('rect').data(reeks).join('rect')
+    .attr('class', (r) => (r.lopend ? `${kl} lopend` : kl)).attr('x', (r) => x(r.sleutel)).attr('width', x.bandwidth())
+    .attr('y', (r) => (boven ? y(r.plus) : nul)).attr('height', (r) => Math.max(0, boven ? nul - y(r.plus) : y(-r.min) - nul));
+  staaf(rijen.filter((r) => r.plus > 0), klasse, true);
+  if (heeftMin) staaf(rijen.filter((r) => r.min > 0), 'zon-eigen', false);
+  const dagVan = (s) => new Date(`${s}T12:00:00Z`);
+  const asLabel = (s) => {
+    if (soort === 'jaar') return breedte < 480 ? MAANDEN_KORT[Number(s.slice(5)) - 1][0] : MAANDEN_KORT[Number(s.slice(5)) - 1];
+    if (soort === 'week') return `${dagVan(s).toLocaleDateString('nl-NL', { weekday: 'short', timeZone: 'UTC' })} ${Number(s.slice(8))}`;
+    return String(Number(s.slice(8)));
+  };
+  const stap = soort === 'maand' ? Math.max(1, Math.ceil(22 / x.step())) : 1;
+  svg.append('g').attr('class', 'as as-x').attr('transform', `translate(0,${h - m.b})`)
+    .call(d3.axisBottom(x).tickValues(rijen.filter((_, i) => i % stap === 0).map((r) => r.sleutel)).tickFormat(asLabel).tickSizeOuter(0))
+    .call((g) => g.select('.domain').remove());
+  const markering = svg.append('rect').attr('class', 'hover-kolom').attr('y', m.t)
+    .attr('height', h - m.t - m.b).attr('width', x.bandwidth()).style('opacity', 0);
+  const getal = (v) => (v === null ? 'geen meting' : `${nl.format(',.2f')(v)} ${eenheid}`);
+  svg.append('g').selectAll('rect').data(rijen).join('rect').attr('class', 'raak')
+    .attr('x', (r) => x(r.sleutel) - (x.step() * x.paddingInner()) / 2).attr('width', x.step())
+    .attr('y', m.t).attr('height', h - m.t - m.b)
+    .on('mousemove', (event, r) => {
+      markering.attr('x', x(r.sleutel)).style('opacity', 1);
+      const regels = [[periodeLabel(r.sleutel, per)], [label, getal(r.plus)]];
+      if (heeftMin) regels.push(['Teruggeleverd', getal(r.min)]);
+      if (r.lopend) regels.push([`${per} loopt nog`]);
+      toonTip(event, regels);
+    })
     .on('mouseleave', () => { markering.style('opacity', 0); verbergTip(); });
 }

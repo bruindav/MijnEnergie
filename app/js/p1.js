@@ -194,3 +194,26 @@ export function somVanUren(uren) {
   };
   return { stroom: tel('stroom'), terug: tel('terug'), gas: tel('gas'), uren: uren.filter((u) => u.stroom !== null || u.gas !== null).length };
 }
+
+/**
+ * fix-35: gemiddeld vermogen (W) tussen opeenvolgende standen van één dag: [{van, tot, afname, terug}] (minuten).
+ * Tot 60 minuten tussen twee standen telt als gemiddelde; een groter gat of een dalende stand blijft leeg.
+ */
+export function vermogenVanDag(per, dag) {
+  const lijst = (per.get(dag) || []).map((x) => ({ min: x.min, w: x.w }));
+  const middernacht = op(per.get(volgendeDag(dag)), 0);
+  if (middernacht) lijst.push({ min: 24 * 60, w: middernacht.w });
+  const uit = [];
+  for (let i = 1; i < lijst.length; i++) {
+    const a = lijst[i - 1];
+    const b = lijst[i];
+    const duur = b.min - a.min;
+    const watt = (x, y) => {
+      const v = [verschil(a, b, x), verschil(a, b, y)];
+      if (duur > 60 || v.every((z) => z === null) || v.some((z) => z !== null && z < -0.0005)) return null;
+      return Math.round((Math.max(0, (v[0] ?? 0) + (v[1] ?? 0)) * 60000) / duur);
+    };
+    uit.push({ van: a.min, tot: b.min, afname: watt('t1', 't2'), terug: watt('r1', 'r2') });
+  }
+  return uit;
+}

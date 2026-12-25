@@ -351,3 +351,12 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .dag-scheiding { stroke: var(--raster); stroke-dasharray: 3 3; }
 .sw-s2 { background: var(--serie-2); }
 #stroom-datum.waarschuwing { color: var(--let-op); font-weight: 600; }
+
+/* fix-35: P1-kaart: vermogen per kwartier en periode */
+.p1-periode { font-weight: 600; font-size: 0.95rem; }
+.p1-vlak { stroke: none; fill-opacity: 0.22; }
+.p1-vlak.afname { fill: var(--serie-4); } .p1-vlak.terug { fill: var(--serie-3); }
+.p1-lijn.afname { stroke: var(--serie-4); } .p1-lijn.terug { stroke: var(--serie-3); }
+.knop:disabled { opacity: 0.4; cursor: default; }
+#p1-tegels { margin-bottom: 14px; }
+@media (max-width: 480px) { #p1-uur-kaart .bar { gap: 6px; } #p1-uur-kaart .bar .knop { padding: 8px 10px; } }

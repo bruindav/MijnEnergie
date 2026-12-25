@@ -25,7 +25,11 @@ jobs:
       - name: JavaScript-syntax
         run: for f in app/js/*.js; do node --check "$f"; done
       - name: P1-rekenregels
-        run: node scripts/test_p1.mjs
+        run: node scripts/test_p1.mjs && node scripts/test_overzicht.mjs
+      - name: Geen echte sleutel in de Firestore-regels (fix-35)
+        run: |
+          grep -q "sleutel == 'P1_SLEUTEL'" firebase/firestore.rules
+          ! grep -E "uid == '" firebase/firestore.rules | grep -v "'EIGENAAR_UID'"
       - name: Python-scripts
         run: python3 -m py_compile scripts/*.py
       - name: Gasprijsbron (ter info)
