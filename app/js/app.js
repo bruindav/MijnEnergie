@@ -1,3 +1,4 @@
+// fix-38: controlestap toont de opbouw van het maandtotaal; duidelijker wat het wis-vinkje weggooit.
 // fix-37: bij het inladen kiezen of het bestand de P1-meting overschrijft; dagen worden nooit opgeteld.
 // fix-36: import eerst controleren en bevestigen (ImportVoorstel), daarna ongedaan te maken; vervangen kies je per import.
 // fix-35: P1-kaart met vermogen per kwartier en overzicht per week, maand en jaar.
@@ -34,7 +35,7 @@ import { schoneMetingen, p1NaarDagen, urenVanDag, volgendeDag, somVanUren, vermo
 import { SOORTEN, bereik, schuif, plusDagen, voegDragers, periodeOverzicht, vulDagenAan } from './overzicht.js'; // fix-35, fix-36: vulDagenAan
 import { standenNaarDagen } from './meterstanden.js';
 import { leesImportBestand, voegSamen } from './import.js';
-import { maakImportPlan, isVoorbeeld, p1Overlap, metP1Keuze } from './importplan.js'; // fix-36
+import { maakImportPlan, isVoorbeeld, p1Overlap, metP1Keuze, maandOpbouw } from './importplan.js'; // fix-36
 import { vulTemperaturenAan, LOCATIE, zoekLocatie } from './temperatuur.js';
 import { perPeriode, kerncijfers, standaardKernjaar, maandOverJaren, volleJaren, MIN_DAGEN_MAAND } from './bereken.js';
 import { periodeGrafiek, maandLijnen, spreiding, jaarKleur, fmt, zetDrager, prijsLijnen, voordeelStaven, fmtM3Prijs, periodeLabel, kostenStaven, simulatieStaven, terugverdienGrafiek, zonStaven, uurStaven, stroomUurStaven, vermogenLijn, overzichtStaven } from './grafieken.js';
@@ -2274,6 +2275,7 @@ async function leesVoorImport(bestanden) {
   importStap.voorstel = { gelezen: { gas: gasDagen.gewoon, gasAanvullen: gasDagen.aanvullen, stroom: stroomNieuw }, p1Rijen, namen, regels, fouten };
   for (const r of document.querySelectorAll('input[name="p1-keuze"]')) r.checked = false; // fix-37: altijd zelf kiezen
   $('in-vervang').checked = false; // bij elke import opnieuw kiezen
+  $('import-wis').open = false; // fix-38
   melding('melding-import', '');
   toonImportVoorstel();
 }
@@ -2292,6 +2294,27 @@ function toonP1Keuze(v) {
   $('import-p1').hidden = !regels.length;
   $('import-p1-uitleg').textContent = regels.length ? `Deze dagen heeft de P1-meter ook gemeten. Ze worden niet opgeteld: één van beide telt.\n${regels.join('\n')}` : '';
   return regels.length > 0 && !p1Keuze();
+}
+
+/** fix-38: "In december 2026 staat daarna 174,0 m³: ..." */
+function opbouwTekst(d, o) {
+  const maand = `${MAANDEN[Number(o.maand.slice(5)) - 1]} ${o.maand.slice(0, 4)}`;
+  const g = (w) => `${p1Getal(w, 1)} ${d.eenheid}`;
+  const begin = `In ${maand} staat daarna ${g(o.totaal)} ${d.naam}: ${g(o.uitBestand)} op de ${aantalDagen(o.dagenBestand)} uit je bestand`;
+  if (!o.anders.length) return `${begin}.`;
+  const som = o.anders.reduce((t, r) => t + r.verbruik, 0);
+  const los = o.anders.length <= 10 ? ` (${o.anders.map((r) => `${datumNL(r.datum).replace(/ \d{4}$/, '')}: ${g(r.verbruik)}`).join(', ')})` : '';
+  return `${begin} en ${g(som)} op ${aantalDagen(o.anders.length)} die niet in je bestand ${o.anders.length === 1 ? 'zit' : 'zitten'}${los}.`;
+}
+
+/** fix-38: zegt precies welke gegevens het wis-vinkje weggooit. */
+function toonWisKeuze(v) {
+  const delen = Object.values(DRAGERS).filter((d) => (d.naam === 'gas' ? v.gelezen.gas.length + v.gelezen.gasAanvullen.length : v.gelezen.stroom.length) && heeftData(d.naam)).map((d) => {
+    const r = staat.data[d.naam].rijen;
+    return `${aantalDagen(r.length)} ${d.naam} van ${datumNL(r[0].datum)} t/m ${datumNL(r.at(-1).datum)}`;
+  });
+  $('import-wis').hidden = !delen.length;
+  $('import-wis-tekst').textContent = `Wis eerst alle ${delen.join(' en alle ')}`;
 }
 
 /** Stap 2: laten zien wat er gaat gebeuren. */
@@ -2328,6 +2351,8 @@ function toonImportVoorstel() {
     li.append(el('b', `${d.titel}: `), document.createTextNode(`${delen.join(', ')}. Daarna ${aantalDagen(p.rijen.length)}, van ${datumNL(p.rijen[0].datum)} t/m ${datumNL(p.rijen.at(-1).datum)}.`));
     if (p.voorbeeldWeg) li.append(document.createTextNode(' De voorbeelddata gaat weg.'));
     lijst.append(li);
+    const opbouw = maandOpbouw(d.naam, p.rijen, d.naam === 'gas' ? [...v.gelezen.gas, ...v.gelezen.gasAanvullen] : v.gelezen.stroom);
+    if (opbouw) lijst.append(el('li', opbouwTekst(d, opbouw)));
     if (p.verdwijnt) weg.push(`${aantalDagen(p.verdwijnt)} ${d.naam}`);
   }
   const enkel = weg.length === 1 && weg[0].startsWith('1 dag ');
@@ -2336,6 +2361,7 @@ function toonImportVoorstel() {
   ja.classList.toggle('primair', !weg.length);
   ja.classList.toggle('gevaar', weg.length > 0);
   const kiesNog = toonP1Keuze(v); // fix-37
+  toonWisKeuze(v); // fix-38
   ja.disabled = kiesNog || leeg || telt === 0;
   if (kiesNog) ja.textContent = 'Kies eerst: P1-meting overschrijven?';
   $('import-voorstel').hidden = false;

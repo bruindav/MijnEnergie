@@ -129,3 +129,4 @@ Code: `vermogenVanDag` in app/js/p1.js en app/js/overzicht.js.
 - De vorige gegevens blijven in het geheugen van de pagina, zodat de laatste import ongedaan te maken is.
 - De P1-grafiek per week, maand en jaar vult gas en stroom los van elkaar aan: een dag met alleen stroom krijgt gas uit de P1-meter erbij.
 - fix-37: staat een dag in het bestand én bij de P1-meter, dan kiest de gebruiker welke bron telt; ze worden nooit opgeteld. Vandaag wordt niet opgeslagen. Een regel die precies dubbel in een bestand staat telt één keer (behalve 02:00 op de dag dat de wintertijd ingaat).
+- fix-38: de controlestap splitst het totaal van de laatste maand in het bestand in dagen uit het bestand en overige dagen.
