@@ -1,3 +1,4 @@
+// fix-37: bij het inladen kiezen of het bestand de P1-meting overschrijft; dagen worden nooit opgeteld.
 // fix-36: import eerst controleren en bevestigen (ImportVoorstel), daarna ongedaan te maken; vervangen kies je per import.
 // fix-35: P1-kaart met vermogen per kwartier en overzicht per week, maand en jaar.
 // fix-32: Per uur uit de P1-meter staat nu bij Verbruik: dagtotaal, lopend uur, dagnavigatie, elke 5 minuten verversen.
@@ -33,7 +34,7 @@ import { schoneMetingen, p1NaarDagen, urenVanDag, volgendeDag, somVanUren, vermo
 import { SOORTEN, bereik, schuif, plusDagen, voegDragers, periodeOverzicht, vulDagenAan } from './overzicht.js'; // fix-35, fix-36: vulDagenAan
 import { standenNaarDagen } from './meterstanden.js';
 import { leesImportBestand, voegSamen } from './import.js';
-import { maakImportPlan, isVoorbeeld } from './importplan.js'; // fix-36
+import { maakImportPlan, isVoorbeeld, p1Overlap, metP1Keuze } from './importplan.js'; // fix-36
 import { vulTemperaturenAan, LOCATIE, zoekLocatie } from './temperatuur.js';
 import { perPeriode, kerncijfers, standaardKernjaar, maandOverJaren, volleJaren, MIN_DAGEN_MAAND } from './bereken.js';
 import { periodeGrafiek, maandLijnen, spreiding, jaarKleur, fmt, zetDrager, prijsLijnen, voordeelStaven, fmtM3Prijs, periodeLabel, kostenStaven, simulatieStaven, terugverdienGrafiek, zonStaven, uurStaven, stroomUurStaven, vermogenLijn, overzichtStaven } from './grafieken.js';
@@ -2257,12 +2258,40 @@ async function leesVoorImport(bestanden) {
       regels.push(`✗ Meterstanden ${drager}: ${fout.message}`);
     }
   }
+  // fix-37: welke dagen heeft de P1-meter ook gemeten?
+  let p1Rijen = { gas: [], stroom: [] };
+  const datums = [...gasDagen.gewoon, ...stroomNieuw].map((d) => d.datum).sort();
+  if (p1Actief() && datums.length) {
+    try {
+      p1Rijen = p1NaarDagen(schoneMetingen(await opslag.p1Dagen(datums[0], volgendeDag(datums.at(-1)))));
+    } catch (fout) {
+      melding('melding-import', `De P1-metingen konden niet worden opgehaald (${fout.message}). Er is niets opgeslagen. Kies je bestanden opnieuw.`, 'fout');
+      return;
+    }
+  }
   if (opslag !== doel.opslag || staat.adres !== doel.adres) { melding('melding-import', 'Het adres of de opslag is gewisseld. Kies je bestanden opnieuw.', 'let-op'); return; }
   if (!gasDagen.gewoon.length && !gasDagen.aanvullen.length && !stroomNieuw.length) { melding('melding-import', regels.join('\n'), 'fout'); return; }
-  importStap.voorstel = { gelezen: { gas: gasDagen.gewoon, gasAanvullen: gasDagen.aanvullen, stroom: stroomNieuw }, namen, regels, fouten };
+  importStap.voorstel = { gelezen: { gas: gasDagen.gewoon, gasAanvullen: gasDagen.aanvullen, stroom: stroomNieuw }, p1Rijen, namen, regels, fouten };
+  for (const r of document.querySelectorAll('input[name="p1-keuze"]')) r.checked = false; // fix-37: altijd zelf kiezen
   $('in-vervang').checked = false; // bij elke import opnieuw kiezen
   melding('melding-import', '');
   toonImportVoorstel();
+}
+
+/** fix-37: gekozen bron voor dagen die ook door de P1-meter zijn gemeten: 'bestand', 'p1' of null. */
+const p1Keuze = () => document.querySelector('input[name="p1-keuze"]:checked')?.value ?? null;
+
+/** fix-37: vraagt welke bron telt als bestand en P1-meter dezelfde dagen hebben. Geeft true als er nog gekozen moet worden. */
+function toonP1Keuze(v) {
+  const overlap = p1Overlap(v.gelezen, v.p1Rijen);
+  const regels = Object.values(DRAGERS).filter((d) => overlap[d.naam]).map((d) => {
+    const o = overlap[d.naam];
+    const periode = o.dagen === 1 ? datumNL(o.van) : `${datumNL(o.van)} t/m ${datumNL(o.tot)}`;
+    return `${d.titel}, ${aantalDagen(o.dagen)} (${periode}): bestand ${p1Getal(o.bestand, 1)} ${d.eenheid}, P1-meter ${p1Getal(o.p1, 1)} ${d.eenheid}.`;
+  });
+  $('import-p1').hidden = !regels.length;
+  $('import-p1-uitleg').textContent = regels.length ? `Deze dagen heeft de P1-meter ook gemeten. Ze worden niet opgeteld: één van beide telt.\n${regels.join('\n')}` : '';
+  return regels.length > 0 && !p1Keuze();
 }
 
 /** Stap 2: laten zien wat er gaat gebeuren. */
@@ -2276,7 +2305,7 @@ function toonImportVoorstel() {
   waarschuwing.textContent = '';
   let plan;
   try {
-    plan = maakImportPlan(staat.data, v.gelezen, $('in-vervang').checked);
+    plan = maakImportPlan(staat.data, metP1Keuze(v.gelezen, v.p1Rijen, p1Keuze()), $('in-vervang').checked);
   } catch (fout) {
     wisImportStap();
     melding('melding-import', `${v.regels.join('\n')}\n${fout.message}`, 'fout');
@@ -2288,12 +2317,12 @@ function toonImportVoorstel() {
   for (const d of Object.values(DRAGERS)) {
     const p = plan[d.naam];
     if (!p) continue;
-    if (!p.rijen.length) { leeg = true; lijst.append(el('li', `${d.titel}: alleen lege of toekomstige dagen, niets om op te slaan.`)); continue; }
+    if (!p.rijen.length) { leeg = true; lijst.append(el('li', `${d.titel}: alleen lege dagen of dagen van vandaag of later, niets om op te slaan.`)); continue; }
     telt += p.nieuw + p.bijgewerkt;
     const delen = [`${p.nieuw.toLocaleString('nl-NL')} nieuw`, `${p.bijgewerkt.toLocaleString('nl-NL')} bijgewerkt`];
     if (p.behouden) delen.push(`${p.behouden} behouden omdat de nieuwe 0 ${d.eenheid} gaven`);
     if (p.overgeslagen) delen.push(`${p.overgeslagen} uit meterstanden overgeslagen omdat er al gegevens waren`);
-    if (p.toekomst) delen.push(`${p.toekomst} in de toekomst weggelaten`);
+    if (p.toekomst) delen.push(`${p.toekomst} van vandaag of later weggelaten`);
     if (p.leegVooraf) delen.push(`${p.leegVooraf} lege vóór het eerste verbruik weggelaten`);
     const li = el('li');
     li.append(el('b', `${d.titel}: `), document.createTextNode(`${delen.join(', ')}. Daarna ${aantalDagen(p.rijen.length)}, van ${datumNL(p.rijen[0].datum)} t/m ${datumNL(p.rijen.at(-1).datum)}.`));
@@ -2306,7 +2335,9 @@ function toonImportVoorstel() {
   ja.textContent = weg.length ? `Vervangen en ${weg.join(' en ')} verwijderen` : 'Importeren';
   ja.classList.toggle('primair', !weg.length);
   ja.classList.toggle('gevaar', weg.length > 0);
-  ja.disabled = leeg || telt === 0;
+  const kiesNog = toonP1Keuze(v); // fix-37
+  ja.disabled = kiesNog || leeg || telt === 0;
+  if (kiesNog) ja.textContent = 'Kies eerst: P1-meting overschrijven?';
   $('import-voorstel').hidden = false;
   $('import-voorstel').scrollIntoView({ block: 'nearest' });
 }
@@ -2314,7 +2345,7 @@ function toonImportVoorstel() {
 /** Stap 3: opslaan na bevestiging. */
 async function voerImportUit() {
   const v = importStap.voorstel;
-  if (!v || importStap.bezig) return;
+  if (!v || importStap.bezig || $('knop-import-ja').disabled) return;
   if (p1.bezig) { melding('melding-import', 'De P1-meter wordt net bijgewerkt. Tik over een paar tellen nog eens.', 'let-op'); return; }
   const doel = { opslag, adres: staat.adres };
   const zelfde = () => opslag === doel.opslag && staat.adres === doel.adres;
@@ -2325,7 +2356,7 @@ async function voerImportUit() {
   const terug = {};
   let actief = null;
   try {
-    const plan = maakImportPlan(staat.data, v.gelezen, $('in-vervang').checked);
+    const plan = maakImportPlan(staat.data, metP1Keuze(v.gelezen, v.p1Rijen, p1Keuze()), $('in-vervang').checked);
     const bronTekst = (lijst) => (lijst.length === 1 ? lijst[0] : `${lijst.length} bestanden, ${new Date().toLocaleDateString('nl-NL')}`).slice(0, 200);
     for (const d of Object.values(DRAGERS)) {
       const p = plan[d.naam];
@@ -2444,6 +2475,7 @@ function koppel() {
     if (bestanden.length) leesVoorImport(bestanden);
   });
   $('in-vervang').addEventListener('change', toonImportVoorstel);
+  $('import-p1').addEventListener('change', toonImportVoorstel); // fix-37
   $('knop-import-ja').addEventListener('click', voerImportUit);
   $('knop-import-nee').addEventListener('click', () => { wisImportStap(); melding('melding-import', 'Import geannuleerd. Er is niets gewijzigd.'); });
   $('knop-import-terug').addEventListener('click', maakImportOngedaan);

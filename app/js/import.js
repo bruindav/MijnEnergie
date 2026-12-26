@@ -1,3 +1,4 @@
+// fix-37: een regel die precies dubbel in het bestand staat telt één keer.
 // fix-6: herkent ook meterstanden (OpnameDatum + StandNormaal/StandDal/Teruglevering..., of Gas) voor stroom en gas.
 // fix-3: bestanden van energieleveranciers direct inlezen (Excel .xlsx en .csv).
 // Herkent zelf het formaat:
@@ -106,6 +107,11 @@ function kiesKolommen(kop, tijdKolom, voorbeeldTijd) {
   return { m3, euro, geschat };
 }
 
+/** fix-37: laatste zondag van oktober, de dag waarop de klok een uur teruggaat. */
+function isWintertijdDag(datum) {
+  return datum.slice(5, 7) === '10' && Number(datum.slice(8)) >= 25 && new Date(`${datum}T00:00:00Z`).getUTCDay() === 0;
+}
+
 /** Zet een tabel (rijen met cellen) om naar dagen. */
 export function leesTabel(rijen, naam = 'bestand') {
   // 1. Welke kolom bevat de tijdstippen? Kijk naar de eerste 300 niet-lege regels.
@@ -129,6 +135,7 @@ export function leesTabel(rijen, naam = 'bestand') {
   // 3. Optellen per dag.
   const perDag = new Map();
   let regels = 0; let overgeslagen = 0; let metUur = 0;
+  const gezien = new Set(); let dubbel = 0; // fix-37
   for (let i = eersteData; i < rijen.length; i++) {
     const r = rijen[i];
     if (!r) continue;
@@ -136,6 +143,10 @@ export function leesTabel(rijen, naam = 'bestand') {
     if (!t) continue;
     const m3 = getal(r[kol.m3]);
     if (m3 === null || m3 < 0 || m3 > 1000) { overgeslagen++; continue; }
+    // fix-37: precies dezelfde regel telt één keer. Het uur van 02:00 in oktober bestaat wel echt twee keer (wintertijd).
+    const sleutel = JSON.stringify(r);
+    if (gezien.has(sleutel) && !(t.uur === 2 && isWintertijdDag(t.datum))) { dubbel++; continue; }
+    gezien.add(sleutel);
     regels++;
     if (t.uur !== null) metUur++;
     let d = perDag.get(t.datum);
@@ -164,6 +175,7 @@ export function leesTabel(rijen, naam = 'bestand') {
     geschat_uren: d.geschat_uren,
   }));
   const waarschuwingen = [];
+  if (dubbel) waarschuwingen.push(`${dubbel} dubbele regels in het bestand één keer geteld.`); // fix-37
   if (overgeslagen) waarschuwingen.push(`${overgeslagen} regels zonder geldig verbruik overgeslagen.`);
   const nullen = dagen.filter((d) => d.m3 === 0).map((d) => d.datum);
   if (nullen.length) waarschuwingen.push(`${nullen.length} ${nullen.length === 1 ? 'dag' : 'dagen'} met 0 m³ (mogelijk ontbrekende meting): ${nullen.slice(0, 3).join(', ')}${nullen.length > 3 ? ', …' : ''}.`);

@@ -1,6 +1,8 @@
+// fix-37: ook p1Overlap, metP1Keuze, vandaag weglaten en dubbele regels.
 // fix-36: test van importplan.js en vulDagenAan. Draaien: node scripts/test_import.mjs   (verzonnen gegevens)
 import assert from 'node:assert/strict';
-import { maakImportPlan } from '../app/js/importplan.js';
+import { maakImportPlan, p1Overlap, metP1Keuze } from '../app/js/importplan.js';
+import { leesTabel } from '../app/js/import.js';
 import { vulDagenAan } from '../app/js/overzicht.js';
 
 const dag = (datum, m3) => ({ datum, m3, m3_dag: null, m3_nacht: null, euro: null, temp_gem: null, temp_min: null, temp_max: null, geschat_uren: 0 });
@@ -43,5 +45,23 @@ assert.equal(maakImportPlan({ gas: { rijen: [], bron: null }, stroom: { rijen: [
   const d = new Map([['2026-12-25', { datum: '2026-12-25', stroom: 13, terug: 0, gas: null }]]);
   vulDagenAan(d, new Map([['2026-12-25', { datum: '2026-12-25', stroom: 99, terug: 9, gas: 4 }]]));
   assert.deepEqual(d.get('2026-12-25'), { datum: '2026-12-25', stroom: 13, terug: 0, gas: 4 });
+}
+// fix-37: bestand en P1-meter hebben dezelfde dag: nooit optellen, de keuze bepaalt welke waarde blijft.
+{
+  const p1 = { gas: [dag('2026-12-01', 1), dag('2026-12-09', 7)], stroom: [] };
+  assert.deepEqual(p1Overlap(nieuw, p1), { gas: { dagen: 1, van: '2026-12-01', tot: '2026-12-01', bestand: 2, p1: 1 }, stroom: null });
+  const m3 = (keuze) => maakImportPlan(bestaand, metP1Keuze(nieuw, p1, keuze), false, vandaag).gas.rijen.map((r) => r.m3);
+  assert.deepEqual(m3('bestand'), [5, 6, 2, 3]);
+  assert.deepEqual(m3('p1'), [5, 6, 1, 3]);
+}
+// fix-37: vandaag is nog niet voorbij en wordt niet opgeslagen.
+assert.equal(maakImportPlan(bestaand, nieuw, false, '2026-12-02').gas.rijen.at(-1).datum, '2026-12-01');
+// fix-37: dubbele regels tellen één keer, behalve het echte extra uur bij de wintertijd.
+{
+  const kop = ['Periode', 'Verbruik (m³)'];
+  const d = leesTabel([kop, ['01-12-2026 08:00', '0,5'], ['01-12-2026 08:00', '0,5'], ['01-12-2026 09:00', '0,5']]).dagen;
+  assert.equal(d[0].m3, 1);
+  const w = leesTabel([kop, ['25-10-2026 02:00', '0,5'], ['25-10-2026 02:00', '0,5']]).dagen;
+  assert.equal(w[0].m3, 1);
 }
 console.log('test_import: ok');

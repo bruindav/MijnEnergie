@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- fix-37: bij het inladen kiezen tussen het bestand en de P1-meting. -->
 <!-- fix-36: Verbruik inladen: eerst controleren, dan bevestigen; daarna ongedaan te maken. -->
 <!-- fix-32: kaart Per uur (P1-meter) op Verbruik: vandaag tot nu, lopend uur, ververst elke 5 minuten. -->
 <!-- fix-30: Help-link in de kaart P1-meter springt naar de sectie SlimmeLezer Mini installeren. -->
@@ -825,6 +826,13 @@
         <h3 id="import-titel">Klopt dit? Er is nog niets opgeslagen</h3>
         <p class="muted" id="import-gelezen"></p>
         <ul id="import-regels"></ul>
+        <!-- fix-37 -->
+        <fieldset class="import-p1" id="import-p1" hidden>
+          <legend>P1-meting overschrijven?</legend>
+          <p class="muted" id="import-p1-uitleg"></p>
+          <label class="import-keuze"><input type="radio" name="p1-keuze" value="bestand"> Ja, gebruik het bestand voor deze dagen</label>
+          <label class="import-keuze"><input type="radio" name="p1-keuze" value="p1"> Nee, houd de P1-meting voor deze dagen</label>
+        </fieldset>
         <label class="import-keuze"><input type="checkbox" id="in-vervang"> Alles wat er nu staat eerst weggooien (opnieuw beginnen)</label>
         <p class="melding let-op" id="import-waarschuwing" role="status" aria-live="polite"></p>
         <div class="bar">
