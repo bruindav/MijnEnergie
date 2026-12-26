@@ -121,3 +121,10 @@ Bron: kwartierstanden die de SlimmeLezer Mini in Firestore zet (zie docs/p1-mete
 Code: `vermogenVanDag` in app/js/p1.js en app/js/overzicht.js.
 - **Vermogen (W):** verschil tussen twee opeenvolgende standen × 60.000 / minuten ertussen. Een gat van meer dan 60 minuten of een dalende stand blijft leeg. Kortere pieken dan een kwartier zijn niet te zien.
 - **Vergelijken:** week met de week ervoor, maand en jaar met dezelfde datums een jaar eerder. Alleen dagen die voorbij zijn en in beide periodes gemeten zijn, tellen mee.
+
+## Importeren: controleren en bevestigen (fix-36)
+
+- Een gekozen bestand wordt eerst alleen gelezen. De app rekent uit wat er verandert (`app/js/importplan.js`) en slaat pas op na bevestiging.
+- Standaard wordt aangevuld: nieuwe dagen erbij, bestaande dagen bijgewerkt. Opnieuw beginnen kies je per import; de app noemt dan hoeveel dagen verdwijnen.
+- De vorige gegevens blijven in het geheugen van de pagina, zodat de laatste import ongedaan te maken is.
+- De P1-grafiek per week, maand en jaar vult gas en stroom los van elkaar aan: een dag met alleen stroom krijgt gas uit de P1-meter erbij.

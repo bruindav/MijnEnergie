@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- fix-36: Verbruik inladen: eerst controleren, dan bevestigen; daarna ongedaan te maken. -->
 <!-- fix-32: kaart Per uur (P1-meter) op Verbruik: vandaag tot nu, lopend uur, ververst elke 5 minuten. -->
 <!-- fix-30: Help-link in de kaart P1-meter springt naar de sectie SlimmeLezer Mini installeren. -->
 <!-- fix-29: kaart Actuele stroomprijs (per uur) op het tabblad Prijzen (voorheen Gasprijs). -->
@@ -814,20 +815,32 @@
 
     <div class="card">
       <h2>Verbruik inladen<span class="adres-naam" id="inladen-adres"></span></h2>
-      <p class="muted">Kies een of meer bestanden van je energieleverancier of netbeheerder: <b>Excel (.xlsx)</b> of <b>CSV</b>, met uurwaarden, dagwaarden of <b>meterstanden</b> (gas en stroom). De app herkent zelf het oude verbruiksoverzicht, de nieuwe exports, meterstandenbestanden en de dag-CSV van MijnEnergie. Meterstanden van meerdere jaren kun je in één keer kiezen. Nieuwe dagen worden toegevoegd aan wat er al staat; dubbele dagen worden bijgewerkt.</p>
+      <p class="muted">Kies een of meer bestanden van je energieleverancier of netbeheerder: <b>Excel (.xlsx)</b> of <b>CSV</b>, met uurwaarden, dagwaarden of <b>meterstanden</b> (gas en stroom). De app herkent zelf het oude verbruiksoverzicht, de nieuwe exports, meterstandenbestanden en de dag-CSV van MijnEnergie. Meterstanden van meerdere jaren kun je in één keer kiezen. Na het kiezen zie je eerst wat er verandert. Pas als je op <b>Importeren</b> tikt, wordt er iets opgeslagen.</p>
       <div class="bar">
         <label class="knop primair bestand">Bestanden kiezen<input type="file" id="in-csv" multiple accept=".xlsx,.csv,.txt,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,text/csv"></label>
         <button type="button" class="knop" data-actie="voorbeeld">Voorbeelddata laden</button>
       </div>
+      <!-- fix-36: stap 2, controleren en bevestigen -->
+      <section class="import-voorstel" id="import-voorstel" aria-labelledby="import-titel" hidden>
+        <h3 id="import-titel">Klopt dit? Er is nog niets opgeslagen</h3>
+        <p class="muted" id="import-gelezen"></p>
+        <ul id="import-regels"></ul>
+        <label class="import-keuze"><input type="checkbox" id="in-vervang"> Alles wat er nu staat eerst weggooien (opnieuw beginnen)</label>
+        <p class="melding let-op" id="import-waarschuwing" role="status" aria-live="polite"></p>
+        <div class="bar">
+          <button type="button" class="knop primair" id="knop-import-ja">Importeren</button>
+          <button type="button" class="knop" id="knop-import-nee">Annuleren</button>
+        </div>
+      </section>
+      <p class="melding" id="melding-import" role="status" aria-live="polite"></p>
+      <div class="bar"><button type="button" class="knop" id="knop-import-terug" hidden>Import ongedaan maken</button></div>
       <div class="opties">
         <label><input type="checkbox" id="in-temperatuur" checked> Ontbrekende temperaturen aanvullen (Open-Meteo, <span id="weer-plaats">De Bilt</span>)</label>
-        <label><input type="checkbox" id="in-vervang"> Bestaande gegevens vervangen in plaats van aanvullen</label>
       </div>
       <div class="bar">
         <button type="button" class="knop" id="knop-temperaturen">Temperaturen opnieuw ophalen</button>
         <span class="muted" id="temp-status"></span>
       </div>
-      <p class="melding" id="melding-import" role="status" aria-live="polite"></p>
     </div>
 
     <!-- fix-20: P1-meter. Alleen zichtbaar als je met Firebase bent ingelogd (de dongle schrijft naar jouw Firestore). -->

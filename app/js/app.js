@@ -1,3 +1,4 @@
+// fix-36: import eerst controleren en bevestigen (ImportVoorstel), daarna ongedaan te maken; vervangen kies je per import.
 // fix-35: P1-kaart met vermogen per kwartier en overzicht per week, maand en jaar.
 // fix-32: Per uur uit de P1-meter staat nu bij Verbruik: dagtotaal, lopend uur, dagnavigatie, elke 5 minuten verversen.
 // fix-29: kaart Actuele stroomprijs (per uur, huidig uur, totaal met opslag en energiebelasting).
@@ -29,9 +30,10 @@
 import { leesCsv, dekking, kaleRijen } from './data.js';
 import { DRAGERS, controleer, naarWeergave, snoei } from './drager.js';
 import { schoneMetingen, p1NaarDagen, urenVanDag, volgendeDag, somVanUren, vermogenVanDag } from './p1.js'; // fix-20, fix-32: somVanUren
-import { SOORTEN, bereik, schuif, plusDagen, voegDragers, periodeOverzicht } from './overzicht.js'; // fix-35
+import { SOORTEN, bereik, schuif, plusDagen, voegDragers, periodeOverzicht, vulDagenAan } from './overzicht.js'; // fix-35, fix-36: vulDagenAan
 import { standenNaarDagen } from './meterstanden.js';
 import { leesImportBestand, voegSamen } from './import.js';
+import { maakImportPlan, isVoorbeeld } from './importplan.js'; // fix-36
 import { vulTemperaturenAan, LOCATIE, zoekLocatie } from './temperatuur.js';
 import { perPeriode, kerncijfers, standaardKernjaar, maandOverJaren, volleJaren, MIN_DAGEN_MAAND } from './bereken.js';
 import { periodeGrafiek, maandLijnen, spreiding, jaarKleur, fmt, zetDrager, prijsLijnen, voordeelStaven, fmtM3Prijs, periodeLabel, kostenStaven, simulatieStaven, terugverdienGrafiek, zonStaven, uurStaven, stroomUurStaven, vermogenLijn, overzichtStaven } from './grafieken.js';
@@ -180,6 +182,11 @@ function toonBesteDrager(voorkeur = staat.drager) {
 }
 
 async function laadVoorbeeld() {
+  // fix-36: nooit ongevraagd echte gasgegevens overschrijven
+  const echt = heeftData('gas') && !isVoorbeeld(staat.data.gas.bron);
+  // eslint-disable-next-line no-alert
+  if (echt && !window.confirm(`Voorbeelddata laden vervangt je eigen ${aantalDagen(staat.data.gas.rijen.length)} gas van "${adresNaam()}". Weet je het zeker?`)) return;
+  wisImportStap();
   try {
     const antwoord = await fetch('voorbeelddata/voorbeeld_gas_per_dag.csv');
     if (!antwoord.ok) throw new Error('Voorbeelddata niet gevonden.');
@@ -431,6 +438,7 @@ async function verwijderAdres(id) {
 }
 
 async function wisselAdres(id) {
+  wisImportStap(); // fix-36: een voorstel hoort bij één adres
   melding('melding-import', ''); melding('melding-opslag', '');
   staat.adres = id;
   opslag.kiesAdres(id);
@@ -462,6 +470,8 @@ async function laadDatasets() {
 }
 
 async function wisselOpslag(gebruiker) {
+  if (importStap.voorstel) melding('melding-import', 'Je opslag is gewisseld door in- of uitloggen. Kies je bestanden opnieuw.', 'let-op'); // fix-36
+  wisImportStap();
   if (!gebruiker) {
     opslag = lokaal;
     await laadUitOpslag();
@@ -861,7 +871,7 @@ async function tekenP1Periode(soort, dag, beurt) {
     const per = schoneMetingen(await opslag.p1Dagen(plusDagen(vandaag, -1), vandaag));
     if (beurt !== p1.beurt) return;
     const klaar = p1NaarDagen(per);
-    for (const [d, r] of voegDragers(klaar.stroom, klaar.gas)) if (!dagen.has(d)) dagen.set(d, r);
+    vulDagenAan(dagen, voegDragers(klaar.stroom, klaar.gas)); // fix-36: ook als alleen gas of alleen stroom ontbreekt
     const som = somVanUren(urenVanDag(per, vandaag));
     if (som.uren) dagen.set(vandaag, { datum: vandaag, stroom: som.stroom, terug: som.terug, gas: som.gas });
   }
@@ -2190,6 +2200,207 @@ function koppelZon() {
   });
 }
 
+// ---------- fix-36: importeren in twee stappen ----------
+// voorstel = ingelezen maar nog niet opgeslagen; terug = vorige gegevens, alleen in het geheugen van deze pagina.
+const importStap = { voorstel: null, terug: null, bezig: false };
+const aantalDagen = (n) => `${n.toLocaleString('nl-NL')} ${n === 1 ? 'dag' : 'dagen'}`;
+
+function wisImportStap() {
+  importStap.voorstel = null;
+  importStap.terug = null;
+  $('import-voorstel').hidden = true;
+  $('knop-import-terug').hidden = true;
+}
+
+/** Stap 1: bestanden lezen. Er wordt nog niets opgeslagen. */
+async function leesVoorImport(bestanden) {
+  if (importStap.bezig) return;
+  wisImportStap();
+  const doel = { opslag, adres: staat.adres };
+  const regels = [];
+  const gasDagen = { gewoon: [], aanvullen: [] }; // aanvullen = uit meterstanden, overschrijft geen bestaande dagen
+  const standen = { gas: [], stroom: [] };
+  const namen = { gas: [], stroom: [] };
+  let fouten = 0;
+  melding('melding-import', `Bezig met inlezen van ${bestanden.length} ${bestanden.length === 1 ? 'bestand' : 'bestanden'}…`);
+  for (const bestand of bestanden) {
+    try {
+      const r = await leesImportBestand(bestand);
+      if (r.soort === 'meterstanden') {
+        standen[r.drager].push(...r.standen);
+        namen[r.drager].push(bestand.name);
+        regels.push(`✓ ${r.uitleg}: ${r.standen.length} standen.`);
+      } else {
+        gasDagen.gewoon = voegSamen(gasDagen.gewoon, r.dagen).dagen;
+        namen.gas.push(bestand.name);
+        regels.push(`✓ ${r.uitleg}: ${r.dagen.length} ${r.dagen.length === 1 ? 'dag' : 'dagen'} (${r.dagen[0].datum} t/m ${r.dagen[r.dagen.length - 1].datum}).`, ...r.waarschuwingen.map((w) => `   ${w}`));
+      }
+    } catch (fout) {
+      fouten++;
+      regels.push(`✗ ${bestand.name}: ${fout.message}`);
+    }
+  }
+  // Meterstanden van alle bestanden samen omzetten, zodat jaargrenzen goed gaan.
+  const stroomNieuw = [];
+  for (const drager of ['gas', 'stroom']) {
+    if (!standen[drager].length) continue;
+    try {
+      const { dagen, meldingen } = standenNaarDagen(standen[drager]);
+      regels.push(`Meterstanden ${drager}: ${dagen.length} dagen berekend (${dagen[0].datum} t/m ${dagen[dagen.length - 1].datum}).`, ...meldingen.map((m) => `   ${m}`));
+      if (drager === 'gas') {
+        gasDagen.aanvullen = dagen.map((d) => ({ datum: d.datum, m3: d.waarden[0], m3_dag: null, m3_nacht: null, euro: null, temp_gem: null, temp_min: null, temp_max: null, geschat_uren: d.geschat ? 1 : 0 }));
+      } else {
+        stroomNieuw.push(...dagen.map((d) => ({ datum: d.datum, kwh_normaal: d.waarden[0] ?? null, kwh_dal: d.waarden[1] ?? null, terug_normaal: d.waarden[2] ?? null, terug_dal: d.waarden[3] ?? null, geschat: d.geschat ? 1 : 0, temp_gem: null, temp_min: null, temp_max: null })));
+      }
+    } catch (fout) {
+      fouten++;
+      regels.push(`✗ Meterstanden ${drager}: ${fout.message}`);
+    }
+  }
+  if (opslag !== doel.opslag || staat.adres !== doel.adres) { melding('melding-import', 'Het adres of de opslag is gewisseld. Kies je bestanden opnieuw.', 'let-op'); return; }
+  if (!gasDagen.gewoon.length && !gasDagen.aanvullen.length && !stroomNieuw.length) { melding('melding-import', regels.join('\n'), 'fout'); return; }
+  importStap.voorstel = { gelezen: { gas: gasDagen.gewoon, gasAanvullen: gasDagen.aanvullen, stroom: stroomNieuw }, namen, regels, fouten };
+  $('in-vervang').checked = false; // bij elke import opnieuw kiezen
+  melding('melding-import', '');
+  toonImportVoorstel();
+}
+
+/** Stap 2: laten zien wat er gaat gebeuren. */
+function toonImportVoorstel() {
+  const v = importStap.voorstel;
+  if (!v) return;
+  const lijst = $('import-regels');
+  lijst.replaceChildren();
+  const ja = $('knop-import-ja');
+  const waarschuwing = $('import-waarschuwing');
+  waarschuwing.textContent = '';
+  let plan;
+  try {
+    plan = maakImportPlan(staat.data, v.gelezen, $('in-vervang').checked);
+  } catch (fout) {
+    wisImportStap();
+    melding('melding-import', `${v.regels.join('\n')}\n${fout.message}`, 'fout');
+    return;
+  }
+  $('import-gelezen').textContent = v.regels.join('\n');
+  const weg = [];
+  let telt = 0; let leeg = false;
+  for (const d of Object.values(DRAGERS)) {
+    const p = plan[d.naam];
+    if (!p) continue;
+    if (!p.rijen.length) { leeg = true; lijst.append(el('li', `${d.titel}: alleen lege of toekomstige dagen, niets om op te slaan.`)); continue; }
+    telt += p.nieuw + p.bijgewerkt;
+    const delen = [`${p.nieuw.toLocaleString('nl-NL')} nieuw`, `${p.bijgewerkt.toLocaleString('nl-NL')} bijgewerkt`];
+    if (p.behouden) delen.push(`${p.behouden} behouden omdat de nieuwe 0 ${d.eenheid} gaven`);
+    if (p.overgeslagen) delen.push(`${p.overgeslagen} uit meterstanden overgeslagen omdat er al gegevens waren`);
+    if (p.toekomst) delen.push(`${p.toekomst} in de toekomst weggelaten`);
+    if (p.leegVooraf) delen.push(`${p.leegVooraf} lege vóór het eerste verbruik weggelaten`);
+    const li = el('li');
+    li.append(el('b', `${d.titel}: `), document.createTextNode(`${delen.join(', ')}. Daarna ${aantalDagen(p.rijen.length)}, van ${datumNL(p.rijen[0].datum)} t/m ${datumNL(p.rijen.at(-1).datum)}.`));
+    if (p.voorbeeldWeg) li.append(document.createTextNode(' De voorbeelddata gaat weg.'));
+    lijst.append(li);
+    if (p.verdwijnt) weg.push(`${aantalDagen(p.verdwijnt)} ${d.naam}`);
+  }
+  const enkel = weg.length === 1 && weg[0].startsWith('1 dag ');
+  if (weg.length) waarschuwing.textContent = `Let op: er ${enkel ? 'verdwijnt' : 'verdwijnen'} ${weg.join(' en ')} die nu wel in de app ${enkel ? 'staat' : 'staan'}, maar niet in wat je inlaadt.`;
+  ja.textContent = weg.length ? `Vervangen en ${weg.join(' en ')} verwijderen` : 'Importeren';
+  ja.classList.toggle('primair', !weg.length);
+  ja.classList.toggle('gevaar', weg.length > 0);
+  ja.disabled = leeg || telt === 0;
+  $('import-voorstel').hidden = false;
+  $('import-voorstel').scrollIntoView({ block: 'nearest' });
+}
+
+/** Stap 3: opslaan na bevestiging. */
+async function voerImportUit() {
+  const v = importStap.voorstel;
+  if (!v || importStap.bezig) return;
+  if (p1.bezig) { melding('melding-import', 'De P1-meter wordt net bijgewerkt. Tik over een paar tellen nog eens.', 'let-op'); return; }
+  const doel = { opslag, adres: staat.adres };
+  const zelfde = () => opslag === doel.opslag && staat.adres === doel.adres;
+  importStap.bezig = true;
+  p1.bezig = true; // de P1-meter mag er niet tussendoor schrijven
+  $('knop-import-ja').disabled = true;
+  const regels = [];
+  const terug = {};
+  let actief = null;
+  try {
+    const plan = maakImportPlan(staat.data, v.gelezen, $('in-vervang').checked);
+    const bronTekst = (lijst) => (lijst.length === 1 ? lijst[0] : `${lijst.length} bestanden, ${new Date().toLocaleDateString('nl-NL')}`).slice(0, 200);
+    for (const d of Object.values(DRAGERS)) {
+      const p = plan[d.naam];
+      if (!p || !p.rijen.length) continue;
+      let { rijen } = p;
+      const uitleg = [];
+      if (d.naam === 'stroom') {
+        // Temperaturen eerst overnemen van de gasdagen, de rest via Open-Meteo.
+        const gasTemp = new Map(staat.data.gas.rijen.filter((g) => g.temp_gem !== null).map((g) => [g.datum, g]));
+        rijen = rijen.map((r) => (r.temp_gem === null && gasTemp.has(r.datum)
+          ? { ...r, temp_gem: gasTemp.get(r.datum).temp_gem, temp_min: gasTemp.get(r.datum).temp_min, temp_max: gasTemp.get(r.datum).temp_max } : r));
+      }
+      rijen = controleer(d.naam, await metTemperaturen(rijen, uitleg));
+      if (!zelfde()) throw new Error('het adres of de opslag is tijdens het importeren gewisseld');
+      const oud = staat.data[d.naam];
+      const bron = p.vervangt || !oud.bron ? bronTekst(v.namen[d.naam]) : `${oud.bron.slice(0, 100)} + ${bronTekst(v.namen[d.naam])}`.slice(0, 200);
+      actief = d.naam;
+      terug[d.naam] = oud;
+      await zetDataset(d.naam, rijen, bron);
+      actief = null;
+      regels.push(`${d.titel} opgeslagen: ${p.nieuw.toLocaleString('nl-NL')} nieuw, ${p.bijgewerkt.toLocaleString('nl-NL')} bijgewerkt. Nu ${aantalDagen(rijen.length)}, van ${datumNL(rijen[0].datum)} t/m ${datumNL(rijen.at(-1).datum)}.`, ...uitleg);
+    }
+    wisImportStap();
+    importStap.terug = { ...doel, data: terug };
+    $('knop-import-terug').hidden = false;
+    toonBesteDrager(Object.keys(terug).at(-1));
+    melding('melding-import', `✓ Import klaar.\n${regels.join('\n')}${v.fouten ? `\nNiet gelukt:\n${v.regels.filter((r) => r.startsWith('✗')).join('\n')}` : ''}`, v.fouten ? 'let-op' : 'ok');
+  } catch (fout) {
+    if (actief && zelfde()) { staat.data[actief] = terug[actief]; delete terug[actief]; }
+    if (zelfde() && Object.keys(terug).length) {
+      wisImportStap();
+      importStap.terug = { ...doel, data: terug };
+      $('knop-import-terug').hidden = false;
+    }
+    if (zelfde()) toonBesteDrager();
+    melding('melding-import', `${regels.length ? `${regels.join('\n')}\n` : ''}Opslaan mislukt: ${fout.message}. ${regels.length ? 'De rest is niet gewijzigd.' : 'Er is niets gewijzigd.'}`, 'fout');
+  } finally {
+    importStap.bezig = false;
+    p1.bezig = false;
+    $('knop-import-ja').disabled = false;
+  }
+  vulP1NaImport();
+}
+
+/** Dagen die de P1-meter al had en die nu ontbreken meteen weer aanvullen. */
+async function vulP1NaImport() {
+  await werkP1Bij({ stil: true });
+  tekenP1Uren();
+}
+
+/** Zet de gegevens van vóór de laatste import terug (kan tot je de pagina sluit of van adres wisselt). */
+async function maakImportOngedaan() {
+  const t = importStap.terug;
+  if (!t || importStap.bezig || p1.bezig || opslag !== t.opslag || staat.adres !== t.adres) return;
+  importStap.bezig = true;
+  p1.bezig = true;
+  $('knop-import-terug').disabled = true;
+  try {
+    for (const [drager, ds] of Object.entries(t.data)) {
+      const nu = staat.data[drager];
+      try { await zetDataset(drager, ds.rijen, ds.bron); } catch (fout) { staat.data[drager] = nu; throw fout; }
+    }
+    wisImportStap();
+    toonBesteDrager();
+    melding('melding-import', 'Import ongedaan gemaakt. Je vorige gegevens staan er weer.', 'ok');
+  } catch (fout) {
+    melding('melding-import', `Ongedaan maken mislukt: ${fout.message}. Probeer het nog eens.`, 'fout');
+  } finally {
+    importStap.bezig = false;
+    p1.bezig = false;
+    $('knop-import-terug').disabled = false;
+  }
+  vulP1NaImport();
+}
+
 // ---------- gebeurtenissen ----------
 function koppel() {
   for (const t of TABS) $(`tab-${t}`).addEventListener('click', () => kiesTab(t));
@@ -2226,94 +2437,16 @@ function koppel() {
   setInterval(verversP1Vandaag, P1_VERVERS_MS);
   document.addEventListener('visibilitychange', verversP1Vandaag);
 
-  $('in-csv').addEventListener('change', async (e) => {
+  // fix-36: kiezen -> controleren -> bevestigen
+  $('in-csv').addEventListener('change', (e) => {
     const bestanden = [...e.target.files];
     e.target.value = '';
-    if (!bestanden.length) return;
-    const regels = [];
-    const gasDagen = { gewoon: [], aanvullen: [] }; // aanvullen = uit meterstanden, overschrijft geen bestaande dagen
-    const standen = { gas: [], stroom: [] };
-    const namen = { gas: [], stroom: [] };
-    let fouten = 0;
-    melding('melding-import', `Bezig met inlezen van ${bestanden.length} ${bestanden.length === 1 ? 'bestand' : 'bestanden'}…`);
-    for (const bestand of bestanden) {
-      try {
-        const r = await leesImportBestand(bestand);
-        if (r.soort === 'meterstanden') {
-          standen[r.drager].push(...r.standen);
-          namen[r.drager].push(bestand.name);
-          regels.push(`✓ ${r.uitleg}: ${r.standen.length} standen.`);
-        } else {
-          gasDagen.gewoon = voegSamen(gasDagen.gewoon, r.dagen).dagen;
-          namen.gas.push(bestand.name);
-          regels.push(`✓ ${r.uitleg}: ${r.dagen.length} ${r.dagen.length === 1 ? 'dag' : 'dagen'} (${r.dagen[0].datum} t/m ${r.dagen[r.dagen.length - 1].datum}).`, ...r.waarschuwingen.map((w) => `   ${w}`));
-        }
-      } catch (fout) {
-        fouten++;
-        regels.push(`✗ ${bestand.name}: ${fout.message}`);
-      }
-    }
-    // Meterstanden van alle bestanden samen omzetten, zodat jaargrenzen goed gaan.
-    const stroomNieuw = [];
-    for (const drager of ['gas', 'stroom']) {
-      if (!standen[drager].length) continue;
-      try {
-        const { dagen, meldingen } = standenNaarDagen(standen[drager]);
-        regels.push(`Meterstanden ${drager}: ${dagen.length} dagen berekend (${dagen[0].datum} t/m ${dagen[dagen.length - 1].datum}).`, ...meldingen.map((m) => `   ${m}`));
-        if (drager === 'gas') {
-          gasDagen.aanvullen = dagen.map((d) => ({ datum: d.datum, m3: d.waarden[0], m3_dag: null, m3_nacht: null, euro: null, temp_gem: null, temp_min: null, temp_max: null, geschat_uren: d.geschat ? 1 : 0 }));
-        } else {
-          stroomNieuw.push(...dagen.map((d) => ({ datum: d.datum, kwh_normaal: d.waarden[0] ?? null, kwh_dal: d.waarden[1] ?? null, terug_normaal: d.waarden[2] ?? null, terug_dal: d.waarden[3] ?? null, geschat: d.geschat ? 1 : 0, temp_gem: null, temp_min: null, temp_max: null })));
-        }
-      } catch (fout) {
-        fouten++;
-        regels.push(`✗ Meterstanden ${drager}: ${fout.message}`);
-      }
-    }
-    if (!gasDagen.gewoon.length && !gasDagen.aanvullen.length && !stroomNieuw.length) { melding('melding-import', regels.join('\n'), 'fout'); return; }
-
-    try {
-      const vervang = $('in-vervang').checked;
-      const bronTekst = (lijst) => (lijst.length === 1 ? lijst[0] : `${lijst.length} bestanden, ${new Date().toLocaleDateString('nl-NL')}`).slice(0, 200);
-      const nieuweBron = (drager, lijst, vervangen) => (vervangen || !staat.data[drager].bron ? bronTekst(lijst) : `${staat.data[drager].bron.slice(0, 100)} + ${bronTekst(lijst)}`.slice(0, 200));
-      let teTonen = staat.drager;
-
-      if (gasDagen.gewoon.length || gasDagen.aanvullen.length) {
-        // Voorbeelddata nooit mengen met echte data.
-        const vervangGas = vervang || /^Voorbeelddata/.test(staat.data.gas.bron || '');
-        let gas = vervangGas ? [] : staat.data.gas.rijen;
-        const s1 = voegSamen(gas, gasDagen.gewoon);
-        const s2 = voegSamen(s1.dagen, gasDagen.aanvullen, { alleenAanvullen: true });
-        gas = s2.dagen;
-        regels.push(`Gas: ${s1.toegevoegd + s2.toegevoegd} nieuwe dagen, ${s1.vervangen} bijgewerkt${s1.behouden ? `, ${s1.behouden} behouden omdat de nieuwe 0 m³ gaven` : ''}${s2.behouden ? `, ${s2.behouden} dagen uit meterstanden overgeslagen omdat er al uurdata was` : ''}.`);
-        const sg = snoei('gas', controleer('gas', gas)); // fix-13
-        gas = sg.rijen;
-        if (sg.toekomst || sg.leegVooraf) regels.push(`   Weggelaten: ${[sg.toekomst ? `${sg.toekomst} dagen in de toekomst` : '', sg.leegVooraf ? `${sg.leegVooraf} lege dagen vóór het eerste verbruik` : ''].filter(Boolean).join(' en ')}.`);
-        gas = await metTemperaturen(gas, regels);
-        await zetDataset('gas', controleer('gas', gas), nieuweBron('gas', namen.gas, vervangGas));
-        teTonen = 'gas';
-      }
-      if (stroomNieuw.length) {
-        let stroom = vervang ? [] : staat.data.stroom.rijen;
-        const s3 = voegSamen(stroom, stroomNieuw);
-        const ss = snoei('stroom', controleer('stroom', s3.dagen)); // fix-13
-        stroom = ss.rijen;
-        if (ss.toekomst || ss.leegVooraf) regels.push(`   Stroom weggelaten: ${[ss.toekomst ? `${ss.toekomst} dagen in de toekomst` : '', ss.leegVooraf ? `${ss.leegVooraf} lege dagen vóór het eerste verbruik` : ''].filter(Boolean).join(' en ')}.`);
-        regels.push(`Stroom: ${s3.toegevoegd} nieuwe dagen, ${s3.vervangen} bijgewerkt.`);
-        // Temperaturen eerst overnemen van de gasdagen, de rest via Open-Meteo.
-        const gasTemp = new Map(staat.data.gas.rijen.filter((g) => g.temp_gem !== null).map((g) => [g.datum, g]));
-        stroom = stroom.map((d) => (d.temp_gem === null && gasTemp.has(d.datum)
-          ? { ...d, temp_gem: gasTemp.get(d.datum).temp_gem, temp_min: gasTemp.get(d.datum).temp_min, temp_max: gasTemp.get(d.datum).temp_max } : d));
-        stroom = await metTemperaturen(stroom, regels);
-        await zetDataset('stroom', controleer('stroom', stroom), nieuweBron('stroom', namen.stroom, vervang));
-        teTonen = 'stroom';
-      }
-      toonBesteDrager(teTonen);
-      melding('melding-import', regels.join('\n'), fouten ? 'let-op' : 'ok');
-    } catch (fout) {
-      melding('melding-import', `${regels.join('\n')}\nOpslaan mislukt: ${fout.message}`, 'fout');
-    }
+    if (bestanden.length) leesVoorImport(bestanden);
   });
+  $('in-vervang').addEventListener('change', toonImportVoorstel);
+  $('knop-import-ja').addEventListener('click', voerImportUit);
+  $('knop-import-nee').addEventListener('click', () => { wisImportStap(); melding('melding-import', 'Import geannuleerd. Er is niets gewijzigd.'); });
+  $('knop-import-terug').addEventListener('click', maakImportOngedaan);
 
   $('knop-backup').addEventListener('click', async () => {
     if (!heeftData('gas') && !heeftData('stroom')) { melding('melding-opslag', 'Er zijn nog geen gegevens om te bewaren.', 'let-op'); return; }
@@ -2339,6 +2472,7 @@ function koppel() {
       const vanAdres = backup.adres ? ` (adres "${backup.adres}")` : '';
       const naarAdres = staat.adressen.length > 1 ? ` bij "${adresNaam()}"` : '';
       if ((heeftData('gas') || heeftData('stroom')) && !window.confirm(`Backup${wanneer}${vanAdres} met ${inhoud} terugzetten${naarAdres}? De gegevens die in de backup staan vervangen de huidige gegevens van dit adres.`)) return;
+      wisImportStap(); // fix-36
       for (const d of Object.values(DRAGERS)) {
         const ds = backup.datasets[d.dataset];
         if (ds) await zetDataset(d.naam, ds.rijen, ds.bron);
@@ -2354,6 +2488,7 @@ function koppel() {
     // eslint-disable-next-line no-alert
     const waar = opslag.soort === 'firebase' ? 'in je cloudopslag' : 'in deze browser';
     if (!window.confirm(`Alle gegevens van "${adresNaam()}" ${waar} wissen? Dit kan niet ongedaan worden gemaakt. Maak eerst een backup als je ze wilt bewaren.`)) return;
+    wisImportStap(); // fix-36
     await opslag.wis();
     for (const d of Object.keys(staat.data)) staat.data[d] = { rijen: [], bron: null, bijgewerkt: null };
     toonBesteDrager();
