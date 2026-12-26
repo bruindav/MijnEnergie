@@ -1,3 +1,4 @@
+/* fix-38: wis-keuze bij het inladen. */
 /* fix-37: keuze tussen bestand en P1-meting bij het inladen. */
 /* fix-36: controlestap bij het inladen van verbruik. */
 /* fix-32: .lopend voor het lopende uur in de P1-uurgrafiek. */
@@ -118,6 +119,7 @@ select { font: inherit; font-size: 0.9rem; padding: 6px 8px; border: 1px solid v
 #import-gelezen { white-space: pre-line; overflow-wrap: anywhere; }
 .import-keuze { font-size: 0.9rem; }
 .import-p1 { margin: 12px 0; padding: 10px 12px; border: 1px solid var(--rand); border-radius: 8px; min-width: 0; } /* fix-37 */
+.import-wis { margin: 12px 0; font-size: 0.9rem; } .import-wis summary { cursor: pointer; padding: 4px 0; } /* fix-38 */
 .import-p1 legend { font-weight: 600; font-size: 0.9rem; padding: 0 4px; }
 .import-p1 .muted { margin: 0 0 6px; white-space: pre-line; }
 .import-p1 label { display: block; padding: 6px 0; }

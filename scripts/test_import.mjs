@@ -1,7 +1,8 @@
+// fix-38: ook maandOpbouw.
 // fix-37: ook p1Overlap, metP1Keuze, vandaag weglaten en dubbele regels.
 // fix-36: test van importplan.js en vulDagenAan. Draaien: node scripts/test_import.mjs   (verzonnen gegevens)
 import assert from 'node:assert/strict';
-import { maakImportPlan, p1Overlap, metP1Keuze } from '../app/js/importplan.js';
+import { maakImportPlan, p1Overlap, metP1Keuze, maandOpbouw } from '../app/js/importplan.js';
 import { leesTabel } from '../app/js/import.js';
 import { vulDagenAan } from '../app/js/overzicht.js';
 
@@ -63,5 +64,11 @@ assert.equal(maakImportPlan(bestaand, nieuw, false, '2026-12-02').gas.rijen.at(-
   assert.equal(d[0].m3, 1);
   const w = leesTabel([kop, ['25-10-2026 02:00', '0,5'], ['25-10-2026 02:00', '0,5']]).dagen;
   assert.equal(w[0].m3, 1);
+}
+// fix-38: maandtotaal = dagen uit het bestand + overige dagen van die maand.
+{
+  const rijen = [dag('2026-11-30', 6), dag('2026-12-01', 2), dag('2026-12-02', 3), dag('2026-12-03', 40)];
+  assert.deepEqual(maandOpbouw('gas', rijen, nieuw.gas), { maand: '2026-12', totaal: 45, uitBestand: 5, dagenBestand: 2, anders: [{ datum: '2026-12-03', verbruik: 40 }] });
+  assert.equal(maandOpbouw('gas', rijen, []), null);
 }
 console.log('test_import: ok');

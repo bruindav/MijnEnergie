@@ -1,3 +1,4 @@
+// fix-38: maandOpbouw: waaruit bestaat het maandtotaal na de import (bestand en overige dagen).
 // fix-37: dagen die ook door de P1-meter zijn gemeten: vergelijken en kiezen welke bron telt (nooit optellen).
 // fix-36: rekent uit wat een import met de bestaande gegevens doet, vóórdat er iets wordt opgeslagen.
 // De app toont dit plan en slaat pas op na een tik op de bevestigingsknop. Dit bestand rekent alleen.
@@ -81,4 +82,27 @@ export function metP1Keuze(gelezen, p1, keuze) {
     return gelezen[d].map((r) => meter.get(r.datum) || r);
   };
   return { ...gelezen, gas: kies('gas'), stroom: kies('stroom') };
+}
+
+/**
+ * fix-38: het totaal van de laatste maand van het bestand, na de import.
+ * rijen = alle dagen na de import, gelezen = dagen uit het bestand.
+ * Geeft { maand, totaal, uitBestand, dagenBestand, anders: [{datum, verbruik}] } of null.
+ */
+export function maandOpbouw(drager, rijen, gelezen) {
+  if (!gelezen.length) return null;
+  const inBestand = new Set(gelezen.map((r) => r.datum));
+  const over = rijen.filter((r) => inBestand.has(r.datum));
+  if (!over.length) return null;
+  const maand = over.at(-1).datum.slice(0, 7);
+  const f = VERBRUIK[drager];
+  const inMaand = rijen.filter((r) => r.datum.startsWith(maand));
+  const uitBestand = inMaand.filter((r) => inBestand.has(r.datum));
+  return {
+    maand,
+    totaal: som(inMaand, f),
+    uitBestand: som(uitBestand, f),
+    dagenBestand: uitBestand.length,
+    anders: inMaand.filter((r) => !inBestand.has(r.datum)).map((r) => ({ datum: r.datum, verbruik: f(r) })),
+  };
 }
