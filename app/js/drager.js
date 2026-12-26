@@ -1,3 +1,4 @@
+// fix-37: snoei laat ook vandaag weg: die dag is nog niet voorbij en zou anders onvolledig blijven staan.
 // fix-6: energiedragers (gas en stroom). Elke drager heeft een eigen dataset in de opslag.
 // Voor de grafieken en tabellen wordt een dag omgezet naar een gemeenschappelijke weergave
 // waarin het veld "m3" het verbruik in de eenheid van de drager is (m³ of kWh) en
@@ -83,9 +84,9 @@ export function vandaagNL() {
   return new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Amsterdam' });
 }
 
-/** Haalt toekomstige dagen en lege dagen vóór het eerste verbruik weg. Geeft {rijen, toekomst, leegVooraf}. */
+/** Haalt vandaag, toekomstige dagen en lege dagen vóór het eerste verbruik weg. Geeft {rijen, toekomst, leegVooraf}. */
 export function snoei(drager, rijen, vandaag = vandaagNL()) {
-  const tot = rijen.filter((r) => r.datum <= vandaag);
+  const tot = rijen.filter((r) => r.datum < vandaag);
   const eerste = tot.findIndex((r) => gebruik(drager, r) > 0);
   const uit = eerste < 0 ? [] : tot.slice(eerste);
   return { rijen: uit, toekomst: rijen.length - tot.length, leegVooraf: tot.length - uit.length };
