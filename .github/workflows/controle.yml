@@ -1,3 +1,4 @@
+# fix-36: test van het importplan.
 # fix-20: test van de P1-rekenregels met gesimuleerde metingen.
 # fix-15: tijdelijke controle van het EAN-codeboek weer verwijderd (geeft geen CORS-toestemming, dus niet vanuit de browser te gebruiken).
 # fix-13: tijdelijke diagnose van Open-Meteo weer verwijderd (einddatum na vandaag geeft een fout).
@@ -25,7 +26,7 @@ jobs:
       - name: JavaScript-syntax
         run: for f in app/js/*.js; do node --check "$f"; done
       - name: P1-rekenregels
-        run: node scripts/test_p1.mjs && node scripts/test_overzicht.mjs
+        run: node scripts/test_p1.mjs && node scripts/test_overzicht.mjs && node scripts/test_import.mjs
       - name: Geen echte sleutel in de Firestore-regels (fix-35)
         run: |
           grep -q "sleutel == 'P1_SLEUTEL'" firebase/firestore.rules

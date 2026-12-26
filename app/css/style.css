@@ -1,3 +1,4 @@
+/* fix-36: controlestap bij het inladen van verbruik. */
 /* fix-32: .lopend voor het lopende uur in de P1-uurgrafiek. */
 /* fix-29: Actuele stroomprijs: staven per uur. */
 /* fix-28: Actuele gasprijs: melding als alleen de laatst bekende (oudere) prijs er is. */
@@ -107,7 +108,14 @@ select { font: inherit; font-size: 0.9rem; padding: 6px 8px; border: 1px solid v
 .knop.bestand:focus-within { outline: 2px solid var(--accent); outline-offset: 2px; }
 .melding { margin: 8px 0 0; font-size: 0.9rem; min-height: 1.2em; white-space: pre-line; }
 .opties { display: flex; flex-direction: column; gap: 4px; font-size: 0.9rem; color: var(--tekst-2); }
-.opties input { margin-right: 6px; }
+.opties input, .import-keuze input { margin-right: 6px; }
+.import-voorstel { margin: 12px 0; padding: 14px 16px; border: 2px solid var(--accent); border-radius: var(--radius); } /* fix-36 */
+.import-voorstel h3 { margin: 0; font-size: 1rem; }
+.import-voorstel ul { margin: 10px 0; padding-left: 20px; }
+.import-voorstel li + li { margin-top: 6px; }
+.import-voorstel .bar { margin-bottom: 0; }
+#import-gelezen { white-space: pre-line; overflow-wrap: anywhere; }
+.import-keuze { font-size: 0.9rem; }
 .melding.ok { color: var(--goed); } .melding.fout { color: var(--slecht); } .melding.let-op { color: var(--let-op); }
 .status { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 12px 0; font-size: 0.9rem; }
 .status dt { color: var(--tekst-2); } .status dd { margin: 0; }

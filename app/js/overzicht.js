@@ -1,3 +1,4 @@
+// fix-36: vulDagenAan vult ook een dag aan waarvan alleen gas of alleen stroom al bekend is.
 // fix-35: rekenregels voor de kaart "Stroom en gas uit de P1-meter": week, maand en jaar met vergelijking.
 // Dit bestand rekent alleen. Dagrijen: {datum, stroom, terug, gas} (null = geen meting).
 // Regels (ook in docs/rekenregels.md):
@@ -66,6 +67,16 @@ export function voegDragers(stroomRijen, gasRijen) {
   }
   for (const r of gasRijen) pak(r.datum).gas = r.m3 ?? null;
   return per;
+}
+
+/** Vult ontbrekende dagen en ontbrekende velden aan uit extra; bestaande waarden blijven staan. Wijzigt dagen. */
+export function vulDagenAan(dagen, extra) {
+  for (const [d, r] of extra) {
+    const x = dagen.get(d);
+    if (!x) { dagen.set(d, r); continue; }
+    for (const k of VELDEN) if ((x[k] ?? null) === null) x[k] = r[k];
+  }
+  return dagen;
 }
 
 /** Staven en totalen van een week, maand of jaar. vandaag krijgt lopend: true (nog niet voorbij). */
