@@ -1,3 +1,4 @@
+/* fix-39: overzicht: vorig jaar in grijs, temperatuur, melding over ontbrekende dagen. */
 /* fix-38: wis-keuze bij het inladen. */
 /* fix-37: keuze tussen bestand en P1-meting bij het inladen. */
 /* fix-36: controlestap bij het inladen van verbruik. */
@@ -39,6 +40,7 @@
   --temp: var(--serie-2);
   --band: rgba(244, 114, 48, 0.16);
   --stip: #b9b9b4;
+  --vorig: #b4b4ae; --vorig-lijn: #85857f;
   --radius: 10px;
   --gap: 16px;
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -52,6 +54,7 @@
     --serie-5: #e24d8b; --serie-6: #0aac23; --serie-7: #9887ef; --serie-8: #eb6263;
     --band: rgba(231, 102, 36, 0.22);
     --stip: #4a4a4a;
+    --vorig: #62625e; --vorig-lijn: #92928c;
   }
 }
 
@@ -367,11 +370,19 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .sw-s2 { background: var(--serie-2); }
 #stroom-datum.waarschuwing { color: var(--let-op); font-weight: 600; }
 
-/* fix-35: P1-kaart: vermogen per kwartier en periode */
-.p1-periode { font-weight: 600; font-size: 0.95rem; }
+/* fix-35: vermogen per kwartier en periode; fix-39: kaart Overzicht */
+.ov-periode { font-weight: 600; font-size: 0.95rem; }
 .p1-vlak { stroke: none; fill-opacity: 0.22; }
 .p1-vlak.afname { fill: var(--serie-4); } .p1-vlak.terug { fill: var(--serie-3); }
 .p1-lijn.afname { stroke: var(--serie-4); } .p1-lijn.terug { stroke: var(--serie-3); }
 .knop:disabled { opacity: 0.4; cursor: default; }
-#p1-tegels { margin-bottom: 14px; }
-@media (max-width: 480px) { #p1-uur-kaart .bar { gap: 6px; } #p1-uur-kaart .bar .knop { padding: 8px 10px; } }
+#ov-tegels { margin-bottom: 14px; }
+@media (max-width: 480px) { #overzicht .bar { gap: 6px; } #overzicht .bar .knop { padding: 8px 10px; } }
+.vorig-jaar { fill: var(--vorig); } .sw-vorig { background: var(--vorig); }
+.lijn.temp-vorig { stroke: var(--vorig-lijn); stroke-dasharray: 5 4; } .punt-temp-vorig { fill: var(--vorig-lijn); } .punt-temp { fill: var(--temp); }
+.sw-tempvorig { height: 0; border-top: 3px dashed var(--vorig-lijn); border-radius: 0; background: none; }
+.ov-gaten { color: var(--let-op); font-size: 0.875rem; margin: 0 0 12px; max-width: 90ch; }
+.tile .extra { font-size: 0.85rem; color: var(--tekst-2); }
+.vergelijk-kop { font-size: 1.1rem; font-weight: 600; margin: 4px 0 0; }
+#overzicht .chart + .chart { margin-top: 12px; } #ov-legenda { margin: 0 0 12px; }
+@media (max-width: 480px) { #kies-ov-soort button { padding: 8px 9px; } }

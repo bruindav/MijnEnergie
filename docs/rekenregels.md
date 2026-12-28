@@ -1,4 +1,4 @@
-<!-- fix-1, bijgewerkt in fix-5, fix-6, fix-9, fix-12, fix-13, fix-14, fix-15, fix-17, fix-18, fix-21, fix-22, fix-23, fix-24, fix-25, fix-26 en fix-27 -->
+<!-- fix-1, bijgewerkt in fix-5, fix-6, fix-9, fix-12, fix-13, fix-14, fix-15, fix-17, fix-18, fix-21, fix-22, fix-23, fix-24, fix-25, fix-26, fix-27 en fix-39 -->
 # Rekenregels
 
 Overgenomen uit het eerdere gasdashboard. De app en de scripts volgen deze regels.
@@ -9,7 +9,7 @@ Overgenomen uit het eerdere gasdashboard. De app en de scripts volgen deze regel
 - **m³ per graaddag:** verbruik ÷ graaddagen. Dit is het verbruik gecorrigeerd voor het weer. De app laat het weg als een periode minder dan 5 graaddagen heeft.
 - **Weggelaten dagen (fix-13):** dagen na vandaag en lege dagen (geen verbruik en geen kosten) vóór het eerste verbruik tellen niet mee. Sommige exports lopen door tot het eind van het jaar; die dagen zouden een jaar anders "volledig" maken.
 - **Volledig jaar:** 1 januari en 31 december zijn aanwezig en er ontbreken hooguit 10 dagen.
-- **Kerncijfers:** standaard het laatste volledige jaar; elk jaar is te kiezen. Een onvolledig jaar wordt vergeleken met dezelfde datums een jaar eerder, en alleen als dat jaar minstens 90% van die dagen heeft.
+- **Overzicht (fix-39):** zie onderaan.
 - **Maandvergelijking:** maanden met minder dan 25 meetdagen tellen niet mee in de grafiek "zelfde maand, verschillende jaren".
 
 ## Meterstanden (fix-6)
@@ -30,7 +30,7 @@ Overgenomen uit het eerdere gasdashboard. De app en de scripts volgen deze regel
 - **Voordeel:** (vast − jouw prijs) × m³. Positief betekent dat dynamisch goedkoper was.
 - **Actuele dagprijs (fix-9):** kale marktprijs per gasdag (06:00–06:00) per m³ excl. btw, gemiddeld over de uren; in de app incl. btw = × 1,21. De publicatie-workflow haalt elke ochtend de laatste 60 dagen op (`scripts/haal_dagprijzen.py`, bron EnergyZero, reserve easyEnergy) en zet ze in `data/dagprijzen.json` naast de app. Lukt dat niet, dan toont de app "niet beschikbaar".
 - **Prijzen per periode (fix-9):** alleen dagen met kosten én verbruik. Kale marktprijs = Σ€ ÷ Σm³. Vast tarief (CBS) = verbruiksgewogen gemiddelde van de maandtarieven. Jouw prijs = kale marktprijs + opslag. Bij totaalprijs komt de (verbruiksgewogen) energiebelasting bij beide; het voordeel verandert daardoor niet.
-- **Gemiddelde gasprijs bij de kerncijfers (fix-9):** de info-knop bij "Gaskosten (marktprijs)" toont Σ€ ÷ Σm³ van die periode en wat er wel (btw) en niet (opslag, energiebelasting, netbeheer, vaste kosten) in zit.
+- **Gemiddelde gasprijs bij het overzicht (fix-9):** de info-knop bij "Gaskosten (marktprijs)" toont Σ€ ÷ Σm³ van die periode en wat er wel (btw) en niet (opslag, energiebelasting, netbeheer, vaste kosten) in zit.
 
 ## Kosten per maand (fix-14)
 Per dag berekend en per maand opgeteld. Alle onderdelen excl. btw; de btw is een apart onderdeel (21%, juli t/m december 2022: 9%).
@@ -120,7 +120,6 @@ Bron: kwartierstanden die de SlimmeLezer Mini in Firestore zet (zie docs/p1-mete
 ## P1-grafieken per dag, week, maand en jaar (fix-35)
 Code: `vermogenVanDag` in app/js/p1.js en app/js/overzicht.js.
 - **Vermogen (W):** verschil tussen twee opeenvolgende standen × 60.000 / minuten ertussen. Een gat van meer dan 60 minuten of een dalende stand blijft leeg. Kortere pieken dan een kwartier zijn niet te zien.
-- **Vergelijken:** week met de week ervoor, maand en jaar met dezelfde datums een jaar eerder. Alleen dagen die voorbij zijn en in beide periodes gemeten zijn, tellen mee.
 
 ## Importeren: controleren en bevestigen (fix-36)
 
@@ -130,3 +129,12 @@ Code: `vermogenVanDag` in app/js/p1.js en app/js/overzicht.js.
 - De P1-grafiek per week, maand en jaar vult gas en stroom los van elkaar aan: een dag met alleen stroom krijgt gas uit de P1-meter erbij.
 - fix-37: staat een dag in het bestand én bij de P1-meter, dan kiest de gebruiker welke bron telt; ze worden nooit opgeteld. Vandaag wordt niet opgeslagen. Een regel die precies dubbel in een bestand staat telt één keer (behalve 02:00 op de dag dat de wintertijd ingaat).
 - fix-38: de controlestap splitst het totaal van de laatste maand in het bestand in dagen uit het bestand en overige dagen.
+
+## Overzicht (fix-39)
+Code: app/js/overzicht.js. Eén berekening voor alle dagen, uit een import of van de P1-meter.
+- **Totaal:** alle bekende dagen in de periode, inclusief vandaag tot nu (P1-meter).
+- **Vergelijken:** altijd met een jaar eerder. Dezelfde datums, bij een week dezelfde weekdagen (364 dagen terug). Alleen dagen die voorbij zijn en in beide jaren bekend zijn, tellen mee. Dit geldt ook voor de maandtabel.
+- **Gaskosten:** alleen dagen met kosten; P1-dagen hebben die niet. De tegel noemt over hoeveel dagen het gaat.
+- **m³ per graaddag:** alleen dagen met zowel gas als temperatuur. Temperaturen van de laatste dagen komen later.
+- **Ontbrekende dagen:** dagen zonder meting tussen de eerste meting en gisteren (met P1-meter) of de laatste ingelezen dag.
+- **Bijwerken:** loopt de opslag achter op gisteren, dan haalt de app elke 5 minuten (hooguit eens per 15 minuten een poging) en bij terugkeer de nieuwe P1-dagen op.

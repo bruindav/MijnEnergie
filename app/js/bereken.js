@@ -1,3 +1,5 @@
+// fix-39: kerncijfers() vervallen; het overzicht rekent met overzicht.js. m³ per graaddag alleen over dagen met een
+//         temperatuur, en de maandtabel vergelijkt alleen dagen die in beide jaren gemeten zijn (zelfde regels als het overzicht).
 // fix-5: kerncijfers per gekozen jaar; onvolledig jaar tegen dezelfde periode een jaar eerder.
 // fix-1: rekenregels voor het tabblad Verbruik (zie docs/rekenregels.md).
 
@@ -15,6 +17,7 @@ const gem = (rijen, veld) => {
 export function telOp(sleutel, rijen) {
   const m3 = som(rijen, 'm3');
   const gd = som(rijen, 'graaddagen');
+  const m3MetTemp = som(rijen.filter((r) => r.graaddagen !== null && r.graaddagen !== undefined), 'm3');
   const nacht = som(rijen, 'm3_nacht');
   return {
     sleutel,
@@ -31,7 +34,7 @@ export function telOp(sleutel, rijen) {
     temp_max: gem(rijen, 'temp_max'),
     graaddagen: gd,
     // m³ per graaddag: verbruik gecorrigeerd voor het weer. Alleen zinvol bij genoeg graaddagen.
-    m3_per_graaddag: gd && gd >= 5 ? m3 / gd : null,
+    m3_per_graaddag: gd && gd >= 5 && m3MetTemp !== null ? m3MetTemp / gd : null,
   };
 }
 
@@ -64,56 +67,26 @@ export function volleJaren(jaren) {
     && j.dagen >= dagenInJaar(j.jaar) - 10);
 }
 
-/** Standaardjaar voor de kerncijfers: het laatste volle jaar, anders het laatste jaar met data. */
+/** Standaardjaar voor het tabblad Prijzen: het laatste volle jaar, anders het laatste jaar met data. */
 export function standaardKernjaar(dagen) {
   const jaren = perPeriode(dagen, 'jaar');
   const vol = volleJaren(jaren);
   return (vol.length ? vol[vol.length - 1] : jaren[jaren.length - 1])?.jaar ?? null;
 }
 
-/**
- * Kerncijfers voor één jaar, vergeleken met dezelfde kalenderperiode een jaar eerder.
- * Voor een vol jaar is dat het hele vorige jaar; voor een onvolledig jaar (bv. 1 jan t/m 30 nov)
- * dezelfde datums in het vorige jaar. Vergelijken gebeurt alleen als het vorige jaar minstens
- * 90% van die periode aan meetdagen heeft.
- */
-export function kerncijfers(dagen, jaar = standaardKernjaar(dagen)) {
-  const dezeDagen = dagen.filter((d) => d.jaar === jaar);
-  if (!dezeDagen.length) return null;
-  const nu = { ...telOp(String(jaar), dezeDagen), jaar };
-  const vol = volleJaren([nu]).length === 1;
-  const vanMD = nu.van.slice(5);
-  const totMD = nu.tot.slice(5);
-  const vorigeDagen = dagen.filter((d) => d.jaar === jaar - 1 && d.datum.slice(5) >= vanMD && d.datum.slice(5) <= totMD);
-  const verwacht = (Date.parse(`${jaar - 1}-${totMD}T00:00:00Z`) - Date.parse(`${jaar - 1}-${vanMD}T00:00:00Z`)) / 86400000 + 1;
-  const vorig = vorigeDagen.length && vorigeDagen.length >= 0.9 * verwacht
-    ? { ...telOp(String(jaar - 1), vorigeDagen), jaar: jaar - 1 } : null;
-  const verschil = (veld) => (vorig && nu[veld] !== null && vorig[veld])
-    ? ((nu[veld] - vorig[veld]) / vorig[veld]) * 100 : null;
-  return {
-    nu,
-    vorig,
-    vol,
-    periode: { van: nu.van, tot: nu.tot },
-    verschil: {
-      m3: verschil('m3'),
-      euro: verschil('euro'),
-      graaddagen: verschil('graaddagen'),
-      m3_per_graaddag: verschil('m3_per_graaddag'),
-    },
-  };
-}
-
 /** Per jaar de cijfers van één kalendermaand, met verschil t.o.v. hetzelfde maand een jaar eerder. */
 export function maandOverJaren(dagen, maand) {
-  const rijen = perPeriode(dagen.filter((d) => d.maand === maand), 'jaar');
-  return rijen.map((r, i) => {
-    const vorige = rijen[i - 1];
-    const vergelijk = vorige && vorige.jaar === r.jaar - 1 ? vorige : null;
-    return {
-      ...r,
-      m3_vs_vorig_pct: vergelijk && vergelijk.m3 ? ((r.m3 - vergelijk.m3) / vergelijk.m3) * 100 : null,
-    };
+  const inMaand = dagen.filter((d) => d.maand === maand);
+  const m3Op = new Map(inMaand.map((d) => [d.datum, d.m3]));
+  return perPeriode(inMaand, 'jaar').map((r) => {
+    let nu = 0; let toen = 0;
+    for (const d of inMaand) {
+      if (d.jaar !== r.jaar) continue;
+      const v = m3Op.get(`${r.jaar - 1}${d.datum.slice(4)}`) ?? null;
+      if (v === null || d.m3 === null) continue;
+      nu += d.m3; toen += v;
+    }
+    return { ...r, m3_vs_vorig_pct: toen > 0 ? ((nu - toen) / toen) * 100 : null };
   });
 }
 
