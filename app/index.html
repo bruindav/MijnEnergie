@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- fix-39: Verbruik: één kaart Overzicht (P1-kaart, Kerncijfers en Verbruik en temperatuur samen), steeds naast vorig jaar. -->
 <!-- fix-38: inladen: wis-keuze apart, met precies wat er verdwijnt. -->
 <!-- fix-37: bij het inladen kiezen tussen het bestand en de P1-meting. -->
 <!-- fix-36: Verbruik inladen: eerst controleren, dan bevestigen; daarna ongedaan te maken. -->
@@ -82,66 +83,49 @@
     </div>
 
     <div id="met-data" hidden>
+      <!-- fix-39: één overzicht voor gas en stroom, ongeacht of de data uit een import of van de P1-meter komt. -->
+      <section class="card" id="overzicht" aria-labelledby="ov-titel">
+        <h2 id="ov-titel">Overzicht</h2>
+        <div class="bar">
+          <div class="seg" role="group" aria-label="Periode van het overzicht" id="kies-ov-soort">
+            <button type="button" data-waarde="dag" aria-pressed="false">Dag</button>
+            <button type="button" data-waarde="week" aria-pressed="false">Week</button>
+            <button type="button" data-waarde="maand" aria-pressed="false">Maand</button>
+            <button type="button" data-waarde="jaar" class="aan" aria-pressed="true">Jaar</button>
+            <button type="button" data-waarde="alles" aria-pressed="false">Alles</button>
+          </div>
+        </div>
+        <div class="bar" id="ov-navigatie">
+          <button type="button" class="knop" id="knop-ov-vorige" aria-label="Terug">◀</button>
+          <label class="fld-inline" id="ov-dag-veld" hidden>Dag <input type="date" id="in-ov-dag"></label>
+          <span class="ov-periode" id="ov-periode" aria-live="polite"></span>
+          <button type="button" class="knop" id="knop-ov-volgende" aria-label="Verder">▶</button>
+          <button type="button" class="knop" id="knop-ov-nu">Vandaag</button>
+        </div>
+        <p class="ov-gaten" id="ov-gaten" hidden></p>
+        <div class="tiles" id="ov-tegels"></div>
+        <div class="legend" id="ov-legenda" hidden></div>
+        <div class="bar" id="ov-dagkeuze" hidden>
+          <div class="seg" role="group" aria-label="Weergave van stroom op deze dag" id="kies-ov-dagweergave">
+            <button type="button" data-waarde="uur" class="aan" aria-pressed="true">Per uur</button>
+            <button type="button" data-waarde="vermogen" aria-pressed="false">Vermogen</button>
+          </div>
+        </div>
+        <div class="chart" id="grafiek-ov-stroom"></div>
+        <div class="chart" id="grafiek-ov-gas"></div>
+        <div class="chart" id="grafiek-ov-temp"></div>
+        <p class="muted klein" id="ov-status" role="status" aria-live="polite"></p>
+      </section>
+
+      <h2 class="vergelijk-kop">Jaren vergelijken</h2>
       <div class="bar" id="drager-balk" hidden>
         <div class="seg groot" role="group" aria-label="Energiedrager" id="kies-drager">
           <button type="button" data-waarde="gas" class="aan" aria-pressed="true">Gas</button>
           <button type="button" data-waarde="stroom">Stroom</button>
         </div>
       </div>
-      <!-- fix-32: verbruik per uur uit de P1-meter, ook van de lopende dag. Alleen met P1-meter (eigenaar, ingelogd). -->
-      <details class="card fold" id="p1-uur-kaart" open hidden>
-        <summary><h2>Stroom en gas uit de P1-meter</h2></summary>
-        <!-- fix-35: Dag, Week, Maand, Jaar en het vermogen per kwartier. -->
-        <div class="bar">
-          <div class="seg" role="group" aria-label="Periode van de P1-grafieken" id="kies-p1-soort">
-            <button type="button" data-waarde="dag" class="aan" aria-pressed="true">Dag</button>
-            <button type="button" data-waarde="week" aria-pressed="false">Week</button>
-            <button type="button" data-waarde="maand" aria-pressed="false">Maand</button>
-            <button type="button" data-waarde="jaar" aria-pressed="false">Jaar</button>
-          </div>
-        </div>
-        <div class="bar">
-          <button type="button" class="knop" id="knop-p1-vorige" aria-label="Vorige dag">◀</button>
-          <label class="fld-inline" id="p1-dag-veld">Dag <input type="date" id="in-p1-dag"></label>
-          <span class="p1-periode" id="p1-periode" aria-live="polite" hidden></span>
-          <button type="button" class="knop" id="knop-p1-volgende" aria-label="Volgende dag">▶</button>
-          <button type="button" class="knop" id="knop-p1-vandaag">Vandaag</button>
-        </div>
-        <div class="tiles" id="p1-tegels"></div>
-        <div class="chart" id="grafiek-p1-vermogen"></div>
-        <div class="chart" id="grafiek-p1-stroom"></div>
-        <div class="chart" id="grafiek-p1-gas"></div>
-        <p class="muted klein" id="p1-uur-status" role="status" aria-live="polite"></p>
-      </details>
-
-      <details class="fold" open>
-        <summary><h2>Kerncijfers <span id="kern-jaar"></span></h2></summary>
-        <div class="bar"><label class="fld-inline">Jaar <select id="kies-kernjaar" aria-label="Jaar voor de kerncijfers"></select></label></div>
-        <div class="tiles" id="tegels"></div>
-        <p class="muted" id="kern-uitleg"></p>
-      </details>
-
       <details class="card fold" open>
-        <summary><h2>Verbruik en temperatuur per periode</h2></summary>
-        <div class="bar">
-          <div class="seg" role="group" aria-label="Periode" id="kies-soort">
-            <button type="button" data-waarde="dag">Dag</button>
-            <button type="button" data-waarde="week">Week</button>
-            <button type="button" data-waarde="maand" class="aan" aria-pressed="true">Maand</button>
-            <button type="button" data-waarde="jaar">Jaar</button>
-          </div>
-          <select id="kies-jaar" aria-label="Jaar"></select>
-        </div>
-        <div class="chart" id="grafiek-periode"></div>
-        <div class="legend">
-          <span><i class="sw sw-gas"></i><span data-label="verbruik-eenheid">Gasverbruik (m³)</span></span>
-          <span><i class="sw sw-temp"></i>Gem. temperatuur</span>
-          <span><i class="sw sw-band"></i>Nacht (min) tot dag (max)</span>
-        </div>
-      </details>
-
-      <details class="card fold" open>
-        <summary><h2>Zelfde maand, verschillende jaren</h2></summary>
+        <summary><h2>Maanden vergelijken</h2></summary>
         <p class="muted">Elke lijn is een jaar.<span class="alleen-gas"> Kies <b>m³ per graaddag</b> om het weer weg te rekenen: dan zie je of je echt zuiniger stookte.</span></p>
         <div class="bar">
           <div class="seg" role="group" aria-label="Maatstaf" id="kies-metriek">
@@ -153,12 +137,8 @@
         </div>
         <div class="chart" id="grafiek-maanden"></div>
         <div class="legend" id="legenda-jaren"></div>
-        <p class="muted">Maanden met minder dan 25 meetdagen worden weggelaten.</p>
-      </details>
-
-      <details class="card fold" open>
-        <summary><h2>Eén maand naast elkaar</h2></summary>
-        <div class="bar"><select id="kies-maand" aria-label="Maand"></select></div>
+        <p class="muted">Maanden met minder dan 25 meetdagen worden in de grafiek weggelaten. De tabel vergelijkt alleen dagen die in beide jaren gemeten zijn.</p>
+        <div class="bar"><label class="fld-inline">Eén maand in cijfers <select id="kies-maand" aria-label="Maand"></select></label></div>
         <div class="tw">
           <table id="tabel-maand">
             <thead><tr><th>Jaar</th><th>Dagen</th><th data-label="eenheid">m³</th><th>vs vorig jaar</th><th class="alleen-gas">€</th><th>Gem. °C</th><th>Graaddagen</th><th class="alleen-gas">m³/graaddag</th><th data-label="deel2">Nacht</th></tr></thead>
@@ -865,7 +845,7 @@
         <button type="button" class="knop primair" id="knop-p1">Bijwerken uit P1-meter</button>
       </div>
       <p class="melding" id="melding-p1" role="status" aria-live="polite"></p>
-      <p class="muted klein">Verbruik per uur, ook van vandaag tot nu, zie je bij <a href="#" data-actie="naar-verbruik">Verbruik → Stroom en gas uit de P1-meter</a>. Bij Gas en Stroom komt een dag erbij zodra hij voorbij is. <!-- fix-32 --></p>
+      <p class="muted klein">Verbruik per uur, ook van vandaag tot nu, zie je bij <a href="#" data-actie="naar-verbruik">Verbruik → Overzicht → Dag</a>. Bij Jaren vergelijken komt een dag erbij zodra hij voorbij is. <!-- fix-32, fix-39 --></p>
     </div>
 
     <div class="card">

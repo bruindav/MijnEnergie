@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- fix-39: Verbruik: uitleg bij het samengevoegde Overzicht en Jaren vergelijken. -->
 <!-- fix-33: help: wachtrij, diagnose op de webpagina van de Mini (Laatste verzending, Herstartreden, Bedrijfstijd). -->
 <!-- fix-32: P1-uitleg: verbruik per uur van vandaag staat bij Verbruik. -->
 <!-- fix-31: sectie Logboek op afstand bekijken (via IP-adres, webpagina met inlog) en nieuwe velden in secrets.yaml. -->
@@ -87,12 +88,11 @@
 
   <section class="card" id="verbruik">
     <h2>Verbruik</h2>
-    <p>Bovenaan kies je <b>Gas</b> of <b>Stroom</b>. Daaronder:</p>
+    <!-- fix-39: één overzicht -->
+    <p>Bovenaan staat het <b>Overzicht</b> van gas en stroom samen, uit je bestanden en van de P1-meter. Kies <b>Dag, Week, Maand, Jaar</b> of <b>Alles</b> en blader met de pijltjes. In de grafieken staat het vorige jaar er steeds in grijs naast. Een percentage vergelijkt alleen dagen die in beide jaren gemeten en voorbij zijn, bij een week dezelfde weekdagen. Ontbreken er dagen, dan staat dat er in het geel bij: het totaal is dan te laag.</p>
+    <p>Onder <b>Jaren vergelijken</b> kies je <b>Gas</b> of <b>Stroom</b>. Daaronder:</p>
     <dl>
-      <dt>Kerncijfers</dt><dd>Verbruik, kosten en graaddagen van het gekozen jaar, vergeleken met dezelfde periode een jaar eerder.</dd>
-      <dt>Verbruik en temperatuur per periode</dt><dd>Per dag, week, maand of jaar, met de gemiddelde buitentemperatuur ernaast.</dd>
-      <dt>Zelfde maand, verschillende jaren</dt><dd>Elke lijn is een jaar. Kies <b>m³ per graaddag</b> om het weer weg te rekenen: dan zie je of je echt zuiniger stookte.</dd>
-      <dt>Eén maand naast elkaar</dt><dd>Kies een maand en zie die maand voor elk jaar in een tabel, met het verschil met het jaar ervoor.</dd>
+      <dt>Maanden vergelijken</dt><dd>Elke lijn is een jaar. Kies <b>m³ per graaddag</b> om het weer weg te rekenen: dan zie je of je echt zuiniger stookte. In de tabel eronder zie je één maand voor elk jaar.</dd>
       <dt>Per jaar</dt><dd>Het verbruik, de kosten en de temperaturen per jaar in een tabel.</dd>
       <dt>Hoe kouder, hoe meer gas</dt><dd>Elke stip is een dag: temperatuur tegen verbruik. Met <b>graaddagen</b> corrigeert de app voor een koude of zachte winter, zodat je eerlijk kunt vergelijken of je zuiniger bent gaan stoken. Bij die grafiek staat uitgelegd hoe graaddagen werken.</dd>
     </dl>
@@ -132,11 +132,9 @@
     <p>Wil je je verbruik automatisch per kwartier binnenkrijgen, zonder bestanden te downloaden? Dan kan een kleine P1-lezer in de meterkast (een SlimmeLezer Mini met MijnEnergie-firmware) je meterstanden elk kwartier in je eigen cloudopslag zetten. Daarvoor is geen computer of server nodig die aan moet blijven.</p>
     <ul>
       <li>Dit werkt alleen met cloudopslag: je moet ingelogd zijn met Google.</li>
-      <li>Bij <b>Verbruik → Stroom en gas uit de P1-meter</b> kies je <b>Dag, Week, Maand of Jaar</b> en blader je met de pijltjes. <!-- fix-35 --></li>
-      <li><b>Dag</b> toont het gemiddelde vermogen per kwartier in watt, en stroom en gas per uur, ook van <b>vandaag tot nu</b>. Het lopende uur is lichter gekleurd en de kaart ververst elke 5 minuten.</li>
-      <li><b>Week</b> vergelijkt met de week ervoor, <b>Maand</b> en <b>Jaar</b> met een jaar eerder. Alleen dagen die in beide periodes gemeten zijn, tellen mee.</li>
+      <li>Bij <b>Verbruik → Overzicht → Dag</b> zie je stroom en gas per uur, ook van <b>vandaag tot nu</b>. Met <b>Vermogen</b> zie je het gemiddelde per kwartier in watt. Het lopende uur is lichter gekleurd en het overzicht ververst elke 5 minuten. <!-- fix-39 --></li>
       <li>Onder <b>Gegevens → P1-meter</b> zie je wanneer de laatste meting binnenkwam.</li>
-      <li>Na het inloggen vult de app ontbrekende dagen bij Gas en Stroom vanzelf aan. Een dag telt pas mee als hij helemaal voorbij is.</li>
+      <li>De app vult ontbrekende dagen bij Gas en Stroom vanzelf aan, ook als hij open blijft staan. Een dag wordt opgeslagen als hij helemaal voorbij is.</li>
       <li>Dagen die je al met een bestand van je leverancier hebt ingelezen, blijven zoals ze zijn.</li>
     </ul>
     <p class="doc-tip">Hoe je de P1-lezer aansluit en instelt, lees je hieronder bij <a href="#p1-mini">SlimmeLezer Mini installeren</a>.</p>
