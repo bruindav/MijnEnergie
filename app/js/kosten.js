@@ -1,9 +1,11 @@
+// fix-41: stroomVergelijk (invoer voor de vergelijking met een dynamisch contract) hoort bij de kosteninstellingen van een adres.
 // fix-17: stroomprijs per extra kWh voor het tabblad Simulatie (stroomPrijsPerKwh).
 // fix-15: kosten per contractperiode, netbeheer en leverancierstabel.
 // fix-14 (contracten en netbeheer: fix-15): kostenopbouw per maand voor het tabblad Kosten (zie docs/rekenregels.md, "Kosten per maand").
 // Alle onderdelen worden excl. btw berekend; de btw is een apart onderdeel. Bedragen per dag, opgeteld per maand.
 import { cbsTarief, ebTarief } from './gasprijs.js';
 import { splitsRegel, getal } from './data.js';
+import { schoneKeuze } from './contractkeuze.js'; // fix-41
 
 /** btw op energie: 9% van 1 juli t/m 31 december 2022, anders 21%. */
 export function btwVoet(datum) {
@@ -103,6 +105,7 @@ export function schoneKosten(k) {
     uit.contracten = sorteerContracten(k.contracten.slice(0, MAX_CONTRACTEN).map(schoonContract).filter(Boolean));
   }
   if (k.netbeheer) uit.netbeheer = schoonNetbeheer(k.netbeheer);
+  if (k.stroomVergelijk) uit.stroomVergelijk = schoneKeuze(k.stroomVergelijk); // fix-41
   return uit;
 }
 
