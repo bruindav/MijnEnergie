@@ -1,4 +1,4 @@
-<!-- fix-1, bijgewerkt in fix-5, fix-6, fix-9, fix-12, fix-13, fix-14, fix-15, fix-17, fix-18, fix-21, fix-22, fix-23, fix-24, fix-25, fix-26, fix-27, fix-39 en fix-40 -->
+<!-- fix-1, bijgewerkt in fix-5, fix-6, fix-9, fix-12, fix-13, fix-14, fix-15, fix-17, fix-18, fix-21, fix-22, fix-23, fix-24, fix-25, fix-26, fix-27, fix-39, fix-40 en fix-41 -->
 # Rekenregels
 
 Overgenomen uit het eerdere gasdashboard. De app en de scripts volgen deze regels.
@@ -141,3 +141,14 @@ Code: app/js/overzicht.js. Eén berekening voor alle dagen, uit een import of va
 - **m³ per graaddag:** alleen dagen met zowel gas als temperatuur. Temperaturen van de laatste dagen komen later.
 - **Ontbrekende dagen:** dagen zonder meting tussen de eerste meting en gisteren (met P1-meter) of de laatste ingelezen dag.
 - **Bijwerken:** loopt de opslag achter op gisteren, dan haalt de app elke 5 minuten (hooguit eens per 15 minuten een poging) en bij terugkeer de nieuwe P1-dagen op.
+
+## Dynamisch contract vergelijken (fix-41)
+Code: app/js/contractkeuze.js; kaart op Verbruik bij Stroom. Alle bedragen incl. btw.
+- **Dagen:** alleen dagen met verbruik én marktprijs, voor beide contracten dezelfde; vandaag telt niet mee.
+- **Dynamisch:** marktprijs + kWh × opslag + energiebelasting van dat jaar + vaste leveringskosten (maandbedrag × 12 ÷ 365 per dag).
+- **Marktprijs:** zoals Stroomkosten marktprijs (fix-40), maal een factor voor het moment van gebruik. Factor = uurprijs gewogen met het uurprofiel uit zon.js ÷ gewoon gemiddelde, over alle uurprijzen van 2025 en 2026: gemiddeld gezin 1,04 (normaal) en 1,018 (dal), veel overdag thuis 0,996 en 1,001, vooral 's avonds 1,094 en 1,037. Per jaar verschillen deze factoren minder dan 0,02.
+- **Huidig tarief:** normaal-kWh × tarief normaal + dal-kWh × tarief dal (leeg = normaal) + energiebelasting + vaste leveringskosten. Tarieven incl. energiebelasting: de energiebelasting van het jaar van invoer (of het beginjaar van het contract) gaat eraf. Elk jaar rekent met het huidige tarief, dus niet met het contract dat je toen had.
+- **Omslagpunt:** het leveringstarief zonder energiebelasting waarbij beide even duur zijn.
+- **Conclusie:** onder € 25 per jaar heet het "ongeveer even duur". Wijzen de laatste 90 dagen de andere kant op dan de 12 maanden, dan staat dat erbij.
+- **Niet meegenomen:** netbeheer en vermindering energiebelasting (bij elk contract gelijk), welkomstkorting, opzegvergoeding, en verbruik verschuiven naar goedkope uren. Vanaf 2027 (geen saldering) klopt de kant van het vaste contract niet voor wie teruglevert.
+- **Opslag:** de invoer staat bij het adres (`kosten.stroomVergelijk`), lokaal of in Firestore. Zonder invoer komt het voorstel uit het contract dat vandaag geldt.

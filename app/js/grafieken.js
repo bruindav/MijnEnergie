@@ -1,3 +1,4 @@
+// fix-41: contractStaven: kosten per maand met je huidige contract (grijs) en dynamisch.
 // fix-39: uurStaven en overzichtStaven tonen het vorige jaar als grijze staaf ernaast; tempLijnen (dit en vorig jaar);
 //         periodeGrafiek vervallen (het overzicht toont verbruik en temperatuur).
 // fix-35: vermogenLijn (watt per kwartier) en overzichtStaven (week, maand, jaar) voor de P1-kaart.
@@ -773,6 +774,47 @@ export function tempLijnen(container, rijen, soort) {
       const regels = [[periodeLabel(r.sleutel, per)], ['Gemiddeld', bekend(r.temp) ? fmt.temp(r.temp) : 'nog niet bekend']];
       if (bekend(r.temp_min) && bekend(r.temp_max)) regels.push(['Nacht – dag', `${fmt.temp(r.temp_min)} – ${fmt.temp(r.temp_max)}`]);
       if (bekend(r.vorig?.temp)) regels.push([periodeLabel(r.vorig.sleutel, per), fmt.temp(r.vorig.temp)]);
+      toonTip(event, regels);
+    })
+    .on('mouseleave', () => { markering.style('opacity', 0); verbergTip(); });
+}
+
+/** fix-41: kosten per maand; rijen: [{sleutel, contract (of null), dynamisch, kwh, dagen}]. */
+export function contractStaven(container, rijen) {
+  const root = d3.select(container);
+  root.selectAll('*').remove();
+  if (!rijen.length) { leeg(container, 'Geen dagen met verbruik en marktprijs in deze periode.'); return; }
+  const { breedte } = maat(container);
+  const h = 230;
+  const m = { l: 52, r: 12, t: 18, b: 28 };
+  const paren = rijen.map((r) => ({ ...r, plus: r.dynamisch, vorig: { plus: r.contract } }));
+  const x = d3.scaleBand().domain(rijen.map((r) => r.sleutel)).range([m.l, breedte - m.r]).paddingInner(0.2);
+  const v = verdeling(x, paren);
+  const waarden = paren.flatMap((r) => [r.plus, r.vorig.plus ?? 0]);
+  const y = d3.scaleLinear().domain([Math.min(0, d3.min(waarden)), d3.max(waarden) || 1]).nice().range([h - m.b, m.t]);
+  const svg = root.append('svg').attr('viewBox', `0 0 ${breedte} ${h}`).attr('width', '100%')
+    .attr('role', 'img').attr('aria-label', 'Stroomkosten per maand met je huidige contract en met een dynamisch contract');
+  svg.append('g').attr('class', 'as as-y').attr('transform', `translate(${m.l},0)`)
+    .call(d3.axisLeft(y).ticks(5).tickSize(-(breedte - m.l - m.r)).tickFormat((w) => nl.format('$,.0f')(w)))
+    .call((g) => g.select('.domain').remove());
+  svg.append('text').attr('class', 'as-titel').attr('x', m.l).attr('y', m.t - 7).text('Stroomkosten (€ per maand)');
+  vorigeStaven(svg, paren, v, y);
+  svg.append('g').selectAll('rect').data(paren).join('rect').attr('class', 'sim-stroom').attr('x', v.nu).attr('width', v.breedte)
+    .attr('y', (r) => Math.min(y(0), y(r.plus))).attr('height', (r) => Math.abs(y(0) - y(r.plus)));
+  const { tickWaarden, kortLabel } = tijdAs(rijen, 'maand', breedte);
+  svg.append('g').attr('class', 'as as-x').attr('transform', `translate(0,${h - m.b})`)
+    .call(d3.axisBottom(x).tickValues(tickWaarden).tickFormat(kortLabel).tickSizeOuter(0))
+    .call((g) => g.select('.domain').remove());
+  const markering = svg.append('rect').attr('class', 'hover-kolom').attr('y', m.t)
+    .attr('height', h - m.t - m.b).attr('width', x.bandwidth()).style('opacity', 0);
+  svg.append('g').selectAll('rect').data(rijen).join('rect').attr('class', 'raak')
+    .attr('x', (r) => x(r.sleutel) - (x.step() * x.paddingInner()) / 2).attr('width', x.step())
+    .attr('y', m.t).attr('height', h - m.t - m.b)
+    .on('mousemove', (event, r) => {
+      markering.attr('x', x(r.sleutel)).style('opacity', 1);
+      const regels = [[periodeLabel(r.sleutel, 'maand')], ['Dynamisch', fmt.euro(r.dynamisch)]];
+      if (r.contract !== null) regels.push(['Jouw tarief', fmt.euro(r.contract)]);
+      regels.push(['Verbruik', `${nl.format(',.0f')(r.kwh)} kWh in ${r.dagen} ${r.dagen === 1 ? 'dag' : 'dagen'}`]);
       toonTip(event, regels);
     })
     .on('mouseleave', () => { markering.style('opacity', 0); verbergTip(); });

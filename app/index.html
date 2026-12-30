@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- fix-41: Verbruik, Stroom: kaart Dynamisch contract (wat had je betaald, naast je huidige contract). -->
 <!-- fix-40: Verbruik: keuze Stroom of Gas bovenaan, geldt voor het overzicht en voor Jaren vergelijken. -->
 <!-- fix-39: Verbruik: één kaart Overzicht (P1-kaart, Kerncijfers en Verbruik en temperatuur samen), steeds naast vorig jaar. -->
 <!-- fix-38: inladen: wis-keuze apart, met precies wat er verdwijnt. -->
@@ -124,6 +125,41 @@
         <div class="chart" id="grafiek-ov-temp"></div>
         <p class="muted klein" id="ov-status" role="status" aria-live="polite"></p>
       </section>
+
+      <!-- fix-41: alleen bij Stroom -->
+      <details class="card fold" id="dyn-kaart" open hidden>
+        <summary><h2>Wat had een dynamisch contract gekost?</h2></summary>
+        <p class="muted">Je eigen verbruik, doorgerekend met de marktprijzen van die dagen en met je huidige tarief.</p>
+        <div class="bar"><label class="fld-inline">Periode <select id="kies-dyn-periode"></select></label></div>
+        <p class="dyn-conclusie" id="dyn-conclusie" role="status" aria-live="polite"></p>
+        <div class="tiles" id="dyn-tegels"></div>
+        <form id="dyn-form" autocomplete="off">
+          <div class="kosten-velden">
+            <fieldset><legend>Je huidige stroomcontract</legend>
+              <label>Tarief normaal, of enkel tarief (€ per kWh, incl. btw)<input type="number" step="any" min="0" max="2" inputmode="decimal" data-dyn="normaal" placeholder="bijv. 0,20"></label>
+              <label>Tarief dal (leeg = zelfde als normaal)<input type="number" step="any" min="0" max="2" inputmode="decimal" data-dyn="dal"></label>
+              <label class="vinkje"><input type="checkbox" data-dyn="inclEb"> Deze tarieven zijn inclusief energiebelasting</label>
+              <label>Vaste leveringskosten stroom (€ per maand, incl. btw)<input type="number" step="any" min="0" max="100" inputmode="decimal" data-dyn="vast"></label>
+            </fieldset>
+            <fieldset><legend>Het dynamische contract</legend>
+              <label>Opslag van de leverancier (€ per kWh, incl. btw)<input type="number" step="any" min="0" max="1" inputmode="decimal" data-dyn="opslag"></label>
+              <label>Vaste leveringskosten stroom (€ per maand, incl. btw)<input type="number" step="any" min="0" max="100" inputmode="decimal" data-dyn="dynVast"></label>
+              <label>Wanneer gebruik je stroom?<select data-dyn="gebruik"></select></label>
+              <p class="muted klein">Gangbaar in december 2026: opslag € 0,018 tot € 0,022 en € 6 tot € 9 per maand.</p>
+            </fieldset>
+          </div>
+          <p class="melding" id="melding-dyn" role="status" aria-live="polite"></p>
+        </form>
+        <div class="legend" id="dyn-legenda" hidden></div>
+        <div class="chart" id="grafiek-dyn"></div>
+        <div class="tw">
+          <table id="tabel-dyn">
+            <thead><tr><th>Jaar</th><th>Dynamisch</th><th>Jouw tarief</th><th>Dynamisch is</th><th>Marktprijs per kWh</th><th>kWh</th><th>Dagen</th></tr></thead>
+            <tbody></tbody>
+          </table>
+        </div>
+        <p class="muted klein" id="dyn-noot"></p>
+      </details>
 
       <h2 class="vergelijk-kop">Jaren vergelijken</h2>
       <details class="card fold" open>

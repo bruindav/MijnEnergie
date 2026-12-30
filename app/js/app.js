@@ -1,3 +1,4 @@
+// fix-41: Verbruik, Stroom: kaart Dynamisch contract (wat had je betaald, naast je huidige contract).
 // fix-40: Verbruik: keuze Stroom of Gas geldt voor het hele tabblad; tegels Stroomkosten (marktprijs en totaalprijs) en
 //         Gaskosten (totaalprijs).
 // fix-39: tabblad Verbruik: één kaart Overzicht (P1-kaart, Kerncijfers en periodegrafiek samen) met steeds het vorige jaar;
@@ -42,9 +43,10 @@ import { leesImportBestand, voegSamen } from './import.js';
 import { maakImportPlan, isVoorbeeld, p1Overlap, metP1Keuze, maandOpbouw } from './importplan.js'; // fix-36
 import { vulTemperaturenAan, LOCATIE, zoekLocatie } from './temperatuur.js';
 import { perPeriode, standaardKernjaar, maandOverJaren, volleJaren, MIN_DAGEN_MAAND } from './bereken.js';
-import { maandLijnen, spreiding, jaarKleur, fmt, zetDrager, prijsLijnen, voordeelStaven, fmtM3Prijs, periodeLabel, kostenStaven, simulatieStaven, terugverdienGrafiek, zonStaven, uurStaven, stroomUurStaven, vermogenLijn, overzichtStaven, tempLijnen } from './grafieken.js';
+import { maandLijnen, spreiding, jaarKleur, fmt, zetDrager, prijsLijnen, voordeelStaven, fmtM3Prijs, periodeLabel, kostenStaven, simulatieStaven, terugverdienGrafiek, zonStaven, uurStaven, stroomUurStaven, vermogenLijn, overzichtStaven, tempLijnen, contractStaven } from './grafieken.js';
 import { laadTarieven, laadDagprijzen, prijsPerPeriode, ebTarief, STANDAARD_OPSLAG, BTW, laadStroomprijzen, laadEbStroom, STANDAARD_OPSLAG_STROOM, laadStroomhistorie } from './gasprijs.js';
 import { vulKosten } from './dagkosten.js'; // fix-40
+import { GEBRUIK, schoneKeuze, uitContract, vergelijkPeriodes, vergelijkContract, maxVan } from './contractkeuze.js'; // fix-41
 import {
   ONDERDELEN, kostenPerMaand, laadStroomTarieven, schoneKosten, // fix-14
   NETBEHEERDERS, contractenVan, schoonContract, overlap, sorteerContracten, laadNetbeheer, laadLeveranciers, netbeheerPerMaand, MAX_CONTRACTEN, // fix-15
@@ -853,6 +855,7 @@ async function tekenOverzicht() {
   });
   if (beurt !== ov.beurt) return;
   const vandaag = vandaagNL();
+  tekenContractkeuze(dagen, vandaag); // fix-41
   const compleetTot = p1Actief() && !mislukt ? plusDagen(vandaag, -1) : null;
   const o = periodeOverzicht(dagen, soort, dag, vandaag, compleetTot);
   const naamNu = periodeNaam(soort, o.van, o.tot);
@@ -1044,6 +1047,120 @@ function toonSamenvatting(dagen, nieuwste, vandaag, compleetTot) {
   const w = o.vergelijk.m3gd;
   if (w) zin.push(`Gecorrigeerd voor het weer stookte je ${fmt.pct(Math.abs(w.pct)).replace('+', '')} ${w.pct < 0 ? 'zuiniger' : 'meer'}.`);
   $('samenvatting').textContent = zin.join(' ');
+}
+
+// ---------- fix-41: kaart Dynamisch contract (tabblad Verbruik, Stroom) ----------
+const euroHeel = (v) => `€ ${getalNL(v, 0)}`;
+const dyn = { periode: 'laatste12', formVan: null };
+/** Invoer van dit adres; wat ontbreekt komt uit het contract bij Kosten en uit gangbare waarden. */
+function dynKeuze() {
+  const bewaard = adresKosten().stroomVergelijk ?? null;
+  const voorstel = bewaard ? null : uitContract(adresContracten(), vandaagNL());
+  const k = bewaard ?? schoneKeuze(voorstel ?? {});
+  return { ...k, opslag: k.opslag ?? prijs.opslagStroom, dynVast: k.dynVast ?? 7, voorstel };
+}
+
+function vulDynForm(k) {
+  const bron = `${staat.adres} ${JSON.stringify(k)}`;
+  if (dyn.formVan === bron) return; // niet overschrijven tijdens het typen
+  dyn.formVan = bron;
+  vulSelect($('dyn-form').querySelector('[data-dyn="gebruik"]'), Object.entries(GEBRUIK).map(([w, g]) => [w, g.label]), k.gebruik);
+  for (const i of $('dyn-form').querySelectorAll('[data-dyn]')) {
+    if (i.type === 'checkbox') i.checked = k[i.dataset.dyn]; else i.value = k[i.dataset.dyn] ?? '';
+  }
+}
+
+async function bewaarDynForm() {
+  const ruw = { ebJaar: Number(vandaagNL().slice(0, 4)) };
+  for (const i of $('dyn-form').querySelectorAll('[data-dyn]')) {
+    const veld = i.dataset.dyn;
+    if (i.type === 'checkbox') { ruw[veld] = i.checked; continue; }
+    if (i.tagName === 'SELECT') { ruw[veld] = i.value; continue; }
+    const v = leesGetal(i.value);
+    if (i.validity.badInput || (v !== null && !(v >= 0 && v <= maxVan(veld)))) {
+      melding('melding-dyn', `Vul bij "${i.closest('label').textContent.trim()}" een bedrag in euro's in, bijvoorbeeld 0,20 en niet 20.`, 'fout');
+      return;
+    }
+    ruw[veld] = v;
+  }
+  await bewaarKosten({ ...adresKosten(), stroomVergelijk: schoneKeuze(ruw) }, 'Opgeslagen.', 'melding-dyn');
+  tekenOverzicht();
+}
+
+function tekenContractkeuze(dagen, vandaag) {
+  const stroom = prijs.stroomhistorie?.per;
+  const periodes = staat.drager === 'stroom' && stroom && prijs.ebStroom ? vergelijkPeriodes(dagen, stroom, vandaag) : [];
+  $('dyn-kaart').hidden = !periodes.length;
+  if (!periodes.length) return;
+  const keuze = dynKeuze();
+  vulDynForm(keuze);
+  if (!periodes.some((p) => p.sleutel === dyn.periode)) dyn.periode = 'laatste12';
+  vulSelect($('kies-dyn-periode'), periodes.map((p) => [p.sleutel, p.label]), dyn.periode);
+  const reken = (p) => vergelijkContract(dagen, p, { stroom, eb: prijs.ebStroom, keuze, opslag: keuze.opslag, vandaag });
+  const periode = periodes.find((p) => p.sleutel === dyn.periode);
+  const r = reken(periode);
+  const naam = periode.sleutel === 'laatste12' ? 'de laatste 12 maanden' : periode.label;
+  const kwh = (v) => `€ ${getalNL(v, 3)} per kWh`;
+  const heel = r.dagen >= 360;
+
+  // Conclusie: onder € 25 per jaar valt het verschil weg tegen de onzekerheid van de berekening.
+  let zin = 'Vul hieronder je huidige stroomtarief in, dan zie je het verschil.';
+  if (r.tarief) {
+    const bedrag = euroHeel(Math.abs(r.verschil));
+    if (Math.abs(r.verschil) < (25 * r.dagen) / 365) zin = `In ${naam} waren beide contracten ongeveer even duur (verschil ${bedrag}).`;
+    else zin = `In ${naam} was dynamisch ${bedrag} ${r.verschil > 0 ? 'goedkoper' : 'duurder'} geweest dan je huidige tarief.`;
+    if (!heel) zin += ` Dat is over ${aantalDagen(r.dagen)}; omgerekend naar een heel jaar ongeveer ${euroHeel(Math.abs(r.perJaar))}.`;
+    // De prijzen van nu wegen zwaarder voor een overstap: meld het als de laatste 3 maanden de andere kant op wijzen.
+    if (periode.sleutel === 'laatste12') {
+      const kort = reken({ van: plusDagen(periode.tot, -89), tot: periode.tot });
+      if (kort.dagen >= 60 && Math.abs(kort.verschil) >= 5 && Math.sign(kort.verschil) !== Math.sign(r.verschil)) {
+        zin += ` Let op: de laatste 3 maanden was dynamisch juist ${euroHeel(Math.abs(kort.verschil))} ${kort.verschil > 0 ? 'goedkoper' : 'duurder'}.`;
+      }
+    }
+  }
+  $('dyn-conclusie').textContent = zin;
+
+  const over = r.dagen < r.dagenVerbruik || !heel ? `over ${aantalDagen(r.dagen)}` : '';
+  const opbouw = el('ul');
+  for (const [tekst, v] of [['marktprijs', r.markt], ['opslag', r.opslag], ['energiebelasting', r.eb], ['vaste leveringskosten', r.dynVast]]) opbouw.append(el('li', `${tekst}: ${fmt.euro(v)}`));
+  const tegels = [metInfo(tegel('Met dynamisch contract', fmt.euro(r.dynamisch), '', null, null, over), 'info-dyn',
+    [opbouw, el('p', 'Incl. btw. Netbeheer en de vermindering energiebelasting zijn bij elk contract gelijk en staan er niet bij.')], 'Opbouw dynamisch contract')];
+  if (r.tarief) {
+    tegels.push(tegel('Met je huidige tarief', fmt.euro(r.contract), '', null, null, over));
+    const v = tegel(r.verschil >= 0 ? 'Dynamisch goedkoper' : 'Dynamisch duurder', fmt.euro(Math.abs(r.verschil)), '', null, null, over);
+    v.querySelector('.big').classList.add(r.verschil >= 0 ? 'goed' : 'slecht');
+    tegels.push(v);
+  }
+  if (r.omslag !== null) {
+    const eb = prijs.ebStroom(Number(vandaag.slice(0, 4)));
+    tegels.push(tegel('Omslagpunt', `€ ${getalNL(r.omslag, 3)}`, '/kWh', null, null,
+      `Betaal je meer dan dit, dan was dynamisch goedkoper. Met energiebelasting: ${kwh(r.omslag + eb)}.`));
+  }
+  $('dyn-tegels').replaceChildren(...tegels);
+
+  contractStaven($('grafiek-dyn'), r.maanden);
+  const item = (klasse, tekst) => { const s = el('span'); s.append(el('i', null, `sw ${klasse}`), document.createTextNode(tekst)); return s; };
+  $('dyn-legenda').hidden = !r.tarief;
+  $('dyn-legenda').replaceChildren(item('sw-vorig', 'Met je huidige tarief'), item('sw-simstroom', 'Dynamisch'));
+
+  const tbody = $('tabel-dyn').querySelector('tbody'); tbody.replaceChildren();
+  for (const p of periodes.slice(1)) {
+    const j = reken(p);
+    const tr = el('tr', null, j.dagen < 300 ? 'onvolledig' : '');
+    cel(tr, p.label);
+    cel(tr, fmt.euro(j.dynamisch)); cel(tr, j.tarief ? fmt.euro(j.contract) : '—');
+    cel(tr, j.tarief ? `${euroHeel(Math.abs(j.verschil))} ${j.verschil >= 0 ? 'goedkoper' : 'duurder'}` : '—', j.tarief ? (j.verschil >= 0 ? 'goed' : 'slecht') : '');
+    cel(tr, j.kwh > 0 ? `€ ${getalNL(j.markt / j.kwh, 3)}` : '—'); cel(tr, getalNL(j.kwh, 0)); cel(tr, getalNL(j.dagen, 0));
+    tbody.append(tr);
+  }
+
+  const noten = [];
+  if (keuze.voorstel) noten.push(`Je tarief is overgenomen uit je contract${keuze.voorstel.leverancier ? ` (${keuze.voorstel.leverancier})` : ''} bij Kosten. Controleer of het je stroomtarief is.`);
+  noten.push('De tabel rekent elk jaar met je huidige tarief, ook als je toen een ander contract had: zo zie je hoe sterk dynamisch per jaar schommelt. Schuingedrukte jaren zijn onvolledig.');
+  if (r.dagen < r.dagenVerbruik) noten.push(`${aantalDagen(r.dagenVerbruik - r.dagen)} zonder bekende marktprijs tellen aan beide kanten niet mee.`);
+  if (r.terug > 0) noten.push('Teruglevering is verrekend met je verbruik (saldering, tot 2027).');
+  noten.push('De kosten zijn geschat uit je verbruik per dag, met een gemiddeld patroon over de dag. Prijzen uit het verleden zeggen niet wat stroom volgend jaar kost.');
+  $('dyn-noot').textContent = noten.join(' ');
 }
 
 function kiesOvDag(dag) {
@@ -1365,12 +1482,12 @@ const nl4 = (v) => Number(v).toLocaleString('nl-NL', { minimumFractionDigits: 2,
 const nl2 = (v) => Number(v).toLocaleString('nl-NL', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const leesGetal = (v) => { const t = String(v ?? '').trim().replace(',', '.'); return t === '' ? null : Number(t); };
 
-async function bewaarKosten(kosten, tekst = 'Opgeslagen.') {
+async function bewaarKosten(kosten, tekst = 'Opgeslagen.', meldId = 'melding-kosten') { // fix-41: meldId
   staat.adressen = staat.adressen.map((a) => (a.id === staat.adres ? { ...a, kosten: schoneKosten(kosten) } : a));
   try {
     await opslag.bewaarAdressen(staat.adressen);
-    melding('melding-kosten', tekst, 'ok');
-  } catch (fout) { melding('melding-kosten', `Opslaan mislukt: ${fout.message}`, 'fout'); }
+    melding(meldId, tekst, 'ok');
+  } catch (fout) { melding(meldId, `Opslaan mislukt: ${fout.message}`, 'fout'); }
   toonContracten();
   tekenKosten();
   tekenSimulatie(); // fix-17
@@ -2643,6 +2760,9 @@ function koppel() {
   $('in-ov-dag').addEventListener('change', (e) => kiesOvDag(e.target.value));
   $('knop-ov-vorige').addEventListener('click', () => schuifOverzicht(-1));
   $('knop-ov-volgende').addEventListener('click', () => schuifOverzicht(1));
+  $('kies-dyn-periode').addEventListener('change', (e) => { dyn.periode = e.target.value; tekenOverzicht(); }); // fix-41
+  $('dyn-form').addEventListener('change', bewaarDynForm);
+  $('dyn-form').addEventListener('submit', (e) => e.preventDefault());
   $('knop-ov-nu').addEventListener('click', () => { ov.dag = null; tekenOverzicht(); });
   $('kies-ov-soort').addEventListener('click', (e) => kiesOvKnop(e, 'soort', SOORTEN));
   $('kies-ov-dagweergave').addEventListener('click', (e) => kiesOvKnop(e, 'dagweergave', ['uur', 'vermogen']));
