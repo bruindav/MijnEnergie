@@ -1,4 +1,4 @@
-<!-- fix-1, bijgewerkt in fix-5, fix-6, fix-9, fix-12, fix-13, fix-14, fix-15, fix-17, fix-18, fix-21, fix-22, fix-23, fix-24, fix-25, fix-26, fix-27 en fix-39 -->
+<!-- fix-1, bijgewerkt in fix-5, fix-6, fix-9, fix-12, fix-13, fix-14, fix-15, fix-17, fix-18, fix-21, fix-22, fix-23, fix-24, fix-25, fix-26, fix-27, fix-39 en fix-40 -->
 # Rekenregels
 
 Overgenomen uit het eerdere gasdashboard. De app en de scripts volgen deze regels.
@@ -134,6 +134,9 @@ Code: `vermogenVanDag` in app/js/p1.js en app/js/overzicht.js.
 Code: app/js/overzicht.js. Eén berekening voor alle dagen, uit een import of van de P1-meter.
 - **Totaal:** alle bekende dagen in de periode, inclusief vandaag tot nu (P1-meter).
 - **Vergelijken:** altijd met een jaar eerder. Dezelfde datums, bij een week dezelfde weekdagen (364 dagen terug). Alleen dagen die voorbij zijn en in beide jaren bekend zijn, tellen mee. Dit geldt ook voor de maandtabel.
+- **Stroom of Gas (fix-40):** de keuze bovenaan Verbruik geldt voor het overzicht en voor Jaren vergelijken.
+- **Stroomkosten marktprijs (fix-40):** per dag normaal-kWh × gemiddelde marktprijs in de normaaluren (werkdagen 7-23 uur) + dal-kWh × gemiddelde marktprijs in de daluren, incl. btw. Zonder verdeling over normaal en dal: totaal × daggemiddelde. Teruglevering gaat er tegen het daggemiddelde af. Dit is een benadering, want binnen die uren verschilt de prijs. Prijzen: `data/stroomhistorie.json` (EnergyZero); 30-31 oktober 2022 en 18 mei 2023 t/m 23 oktober 2024 ontbreken bij de bron.
+- **Totaalprijs (fix-40):** marktprijs + opslag (instelling bij Prijzen) + energiebelasting van dat jaar, incl. btw. Zonder netbeheer, vaste leveringskosten en vermindering energiebelasting. Tot 2027 telt voor de energiebelasting op stroom het verbruik min de teruglevering, daarna al het verbruik. Dagen zonder marktprijs tellen niet mee. Het tabblad Kosten rekent met je contracten en kan dus anders uitkomen.
 - **Gaskosten:** alleen dagen met kosten; P1-dagen hebben die niet. De tegel noemt over hoeveel dagen het gaat.
 - **m³ per graaddag:** alleen dagen met zowel gas als temperatuur. Temperaturen van de laatste dagen komen later.
 - **Ontbrekende dagen:** dagen zonder meting tussen de eerste meting en gisteren (met P1-meter) of de laatste ingelezen dag.

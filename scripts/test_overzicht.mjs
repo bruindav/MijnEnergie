@@ -1,9 +1,11 @@
+// fix-40: stroomkosten (marktprijs, totaalprijs) en gaskosten totaalprijs.
 // fix-39: vergelijking altijd met een jaar eerder, kosten/graaddagen, gaten en periode alles.
 // fix-35: test van vermogenVanDag (p1.js) en overzicht.js. Draaien: node scripts/test_overzicht.mjs
 import assert from 'node:assert/strict';
 import { schoneMetingen, vermogenVanDag } from '../app/js/p1.js';
 import { maandOverJaren } from '../app/js/bereken.js';
 import { bereik, schuif, periodeOverzicht, voegDragers, plusDagen, jaarEerder, reeksen, vulDagenAan } from '../app/js/overzicht.js';
+import { vulKosten, schoneStroomhistorie } from '../app/js/dagkosten.js';
 
 // Vermogen: 0,1 kWh per kwartier = 400 W; teruglevering 0,05 kWh = 200 W; gat van 75 minuten is leeg.
 {
@@ -104,5 +106,38 @@ assert.deepEqual(reeksen(['2026-12-05', '2026-12-06', '2026-12-09']), [['2026-12
   assert.equal(oud.m3_vs_vorig_pct, null);
   assert.equal(nieuw.m3_vs_vorig_pct, 50);
   assert.equal(nieuw.m3_per_graaddag, 0.3);
+}
+// fix-40: kosten per dag.
+{
+  const bijna = (a, b) => assert.ok(Math.abs(a - b) < 1e-6, `${a} != ${b}`);
+  const h = schoneStroomhistorie({ bron: 'test', dagen: {
+    '2025-12-01': [0.1, 0.1, 0.1], '2026-12-01': [0.1, 0.12, 0.05], '2026-12-05': [0.08, null, 0.08], '2022-08-01': [0.4, 0.4, 0.4],
+    '2026-12-02': ['x', 1, 1], fout: [1, 1, 1], '2026-12-03': [99, 1, 1],
+  } });
+  assert.deepEqual([...h.per.keys()], ['2025-12-01', '2026-12-01', '2026-12-05', '2022-08-01']);
+  assert.equal(schoneStroomhistorie({ dagen: {} }), null);
+  assert.equal(schoneStroomhistorie(null), null);
+  const s = (datum, n, d, t = null) => ({ datum, kwh_normaal: n, kwh_dal: d, terug_normaal: t, terug_dal: null });
+  const dagen = voegDragers(
+    [s('2022-08-01', 1, 0), s('2025-12-01', 6, 4), s('2026-12-01', 6, 4), s('2026-12-02', 6, 4), s('2026-12-05', 1, 9, 2)],
+    [{ datum: '2025-12-01', m3: 4, euro: 1 }, { datum: '2026-12-01', m3: 5, euro: 2 }, { datum: '2026-12-02', m3: 5, euro: null }],
+  );
+  vulKosten(dagen, { stroom: h.per, opslagStroom: 0.02, opslagGas: 0.1, ebStroom: () => 0.11, ebGas: () => 0.7 });
+  bijna(dagen.get('2026-12-01').stroomEuro, (6 * 0.12 + 4 * 0.05) * 1.21);
+  bijna(dagen.get('2026-12-01').stroomTotaal, (6 * 0.12 + 4 * 0.05) * 1.21 + 10 * 0.13);
+  bijna(dagen.get('2022-08-01').stroomEuro, 0.4 * 1.09);
+  bijna(dagen.get('2026-12-05').stroomEuro, 8 * 0.08 * 1.21); // teruglevering verrekend
+  bijna(dagen.get('2026-12-05').stroomTotaal, 8 * 0.08 * 1.21 + 8 * 0.13);
+  assert.equal(dagen.get('2026-12-02').stroomEuro, null); // geen prijs bekend
+  bijna(dagen.get('2026-12-01').gasTotaal, 2 + 5 * 0.8);
+  assert.equal(dagen.get('2026-12-02').gasTotaal, null);
+  const o = periodeOverzicht(dagen, 'maand', '2026-12-05', '2026-12-31');
+  assert.equal(o.aantal.stroomEuro, 2); assert.equal(o.aantal.stroom, 3);
+  assert.equal(o.vergelijk.stroomEuro.dagen, 1);
+  assert.equal(o.vergelijk.gasTotaal.dagen, 1);
+  bijna(o.gemPrijs.gasTotaal, 6 / 5);
+  // zonder prijzen en tarieven blijven de kosten leeg
+  const kaal = vulKosten(voegDragers([s('2026-12-01', 6, 4)], []), { stroom: null, ebStroom: null, ebGas: null });
+  assert.equal(kaal.get('2026-12-01').stroomEuro, null);
 }
 console.log('test_overzicht: alle tests geslaagd');

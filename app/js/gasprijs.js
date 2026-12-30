@@ -1,9 +1,11 @@
+// fix-40: stroomprijs per dag vanaf 2022 (data/stroomhistorie.json) voor de stroomkosten in het overzicht.
 // fix-29: actuele stroomprijs per uur (data/stroomprijzen.json) en energiebelasting stroom.
 // fix-28: geeft ook door of de reeks verouderd is (ophalen mislukt, laatst bekende reeks behouden).
 // fix-9: rekenregels voor het tabblad Gasprijs (zie docs/rekenregels.md, "Kosten en prijzen").
 // Tarieven komen uit app/data/publiek (CBS, energiebelasting); de actuele dagprijs uit data/dagprijzen.json,
 // dat de publicatie-workflow dagelijks ophaalt. Alles van het eigen domein, dus binnen de CSP.
 import { splitsRegel, getal } from './data.js';
+import { schoneStroomhistorie } from './dagkosten.js';
 
 export const STANDAARD_OPSLAG = 0.13; // €/m³ incl. btw, inkoopvergoeding van een dynamisch contract
 export const BTW = 1.21;
@@ -131,6 +133,18 @@ export async function laadStroomprijzen() {
   } catch {
     return null;
   }
+}
+
+/** fix-40: stroomprijs per dag (kale marktprijs excl. btw). Ontbreekt het bijgewerkte bestand, dan de vaste reeks uit de app; anders null. */
+export async function laadStroomhistorie() {
+  for (const pad of ['data/stroomhistorie.json', 'data/publiek/stroomhistorie.json']) {
+    try {
+      const r = await fetch(pad, { cache: 'no-cache' });
+      const h = r.ok ? schoneStroomhistorie(await r.json()) : null;
+      if (h) return h;
+    } catch { /* volgende bestand proberen */ }
+  }
+  return null;
 }
 
 /** fix-29: energiebelasting stroom per kWh incl. btw per jaar (eerste schijf). */

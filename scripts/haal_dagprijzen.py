@@ -1,4 +1,7 @@
 #!/usr/bin/env python3
+# fix-40: houdt de stroomprijs per dag bij (gemiddeld, normaaluren, daluren) voor de stroomkosten in het overzicht (optie
+#         --historie). Begint met de reeks in app/data/publiek/stroomhistorie.json, vult aan met de vorige publicatie en
+#         haalt alleen ontbrekende dagen van de laatste maanden op.
 # fix-29: haalt ook de stroomprijs per uur op (gisteren, vandaag, morgen) voor "Actuele stroomprijs" (optie --stroom).
 # fix-28: EnergyZero heeft de oude API (api.energyzero.nl/v1/energyprices) uitgezet; die gaf sinds 10-12-2026
 #         alleen nog "400 Bad Request". Nu de nieuwe publieke API (public.api.energyzero.nl/public/v1/prices),
@@ -13,7 +16,9 @@
 #
 # Gebruik: python3 scripts/haal_dagprijzen.py <uitvoerbestand> [dagen] [--vorige <oud bestand>] [--vergelijk]
 #         [--stroom <uitvoerbestand stroom> [--stroom-vorige <oud bestand>]]
+#         [--historie <uitvoerbestand> --historie-basis <bestand in de repo> [--historie-vorige <oud bestand>]]
 import json
+import re
 import sys
 import urllib.error
 import urllib.request
@@ -134,6 +139,62 @@ def schrijf_stroom(uit, vorige, nu):
         json.dump(resultaat, f, ensure_ascii=False, indent=1)
 
 
+HISTORIE_DAGEN = 120  # zo ver terug worden ontbrekende dagen alsnog opgehaald
+DAG_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def dagprijs_stroom(uren):
+    """fix-40: [gemiddeld, normaaluren, daluren] in EUR/kWh excl. btw; normaal = werkdagen 7-23 uur (in het weekend None)."""
+    alle, normaal, dal = [], [], []
+    for u in uren:
+        t = lees_tijd(u["start"]).astimezone(AMS)
+        alle.append(u["prijs"])
+        (normaal if t.weekday() < 5 and 7 <= t.hour < 23 else dal).append(u["prijs"])
+    if len(alle) < 23:  # 23 uren op de dag dat de zomertijd ingaat
+        return None
+    return [round(mean(alle), 5), round(mean(normaal), 5) if normaal else None, round(mean(dal), 5)]
+
+
+def lees_historie(pad):
+    """Bekende dagen uit een eerder bestand; onbruikbare onderdelen vallen weg."""
+    try:
+        with open(pad, encoding="utf-8") as f:
+            dagen = json.load(f)["dagen"]
+        return {d: p for d, p in dagen.items() if DAG_RE.match(d) and isinstance(p, list) and len(p) == 3
+                and all(isinstance(v, (int, float)) and -2 <= v <= 5 for v in (p[0], p[2]))
+                and (p[1] is None or (isinstance(p[1], (int, float)) and -2 <= p[1] <= 5))}
+    except (OSError, ValueError, KeyError, AttributeError, TypeError):
+        return {}
+
+
+def schrijf_historie(uit, basis, vorige, nu, terug=HISTORIE_DAGEN):
+    """fix-40: schrijft de stroomprijs per dag. Wat niet lukt blijft weg; de volgende keer wordt het opnieuw geprobeerd."""
+    dagen = {**(lees_historie(vorige) if vorige else {}), **lees_historie(basis)}
+    vandaag = nu.astimezone(AMS).date()
+    nieuw = fouten = 0
+    for i in range(terug, -1, -1):
+        dag = vandaag - timedelta(days=i)
+        if dag.isoformat() in dagen:
+            continue
+        try:
+            p = dagprijs_stroom(stroom_energyzero([dag]))
+            if p:
+                dagen[dag.isoformat()] = p
+                nieuw += 1
+        except Exception as fout:  # netwerk, formaat
+            fouten += 1
+            print(f"Stroomhistorie {dag}: mislukt ({type(fout).__name__})")
+            if fouten >= 5:
+                break
+    if not dagen:
+        return
+    with open(uit, "w", encoding="utf-8") as f:
+        json.dump({"_fix": "fix-40", "bron": "EnergyZero",
+                   "eenheid": "EUR per kWh, excl. btw, kale marktprijs: [gemiddeld, normaaluren (werkdagen 7-23 uur), daluren]",
+                   "dagen": dict(sorted(dagen.items()))}, f, separators=(",", ":"))
+    print(f"Stroomhistorie: {len(dagen)} dagen, {nieuw} nieuw, laatste {max(dagen)}")
+
+
 def optie(naam):
     return sys.argv[sys.argv.index(naam) + 1] if naam in sys.argv[:-1] else None
 
@@ -170,6 +231,8 @@ def main():
 
     if optie("--stroom"):  # fix-29
         schrijf_stroom(optie("--stroom"), optie("--stroom-vorige") or "", nu)
+    if optie("--historie"):  # fix-40
+        schrijf_historie(optie("--historie"), optie("--historie-basis") or "", optie("--historie-vorige") or "", nu)
 
     for naam, site, haal in BRONNEN:
         try:

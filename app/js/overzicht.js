@@ -1,15 +1,16 @@
+// fix-40: ook stroomkosten en totaalprijs van gas en stroom (gevuld door dagkosten.js).
 // fix-39: één overzicht voor alle data (import en P1-meter): kosten, temperatuur en graaddagen erbij, altijd
 //         naast dezelfde periode een jaar eerder (ook per week), periode "alles", en gaten in de metingen.
 // fix-36: vulDagenAan vult ook een dag aan waarvan alleen gas of alleen stroom al bekend is.
 // fix-35: rekenregels voor week, maand en jaar met vergelijking.
-// Dit bestand rekent alleen. Dagrijen: {datum, stroom, dal, terug, gas, euro, temp, temp_min, temp_max} (null = onbekend).
+// Dit bestand rekent alleen. Dagrijen: {datum, stroom, dal, terug, gas, euro, stroomEuro, stroomTotaal, gasTotaal, temp, temp_min, temp_max} (null = onbekend).
 // Regels (ook in docs/rekenregels.md):
 // - Week = maandag t/m zondag, een staaf per dag. Maand = een staaf per dag. Jaar en alles = een staaf per maand.
 // - Vergelijken gaat altijd met een jaar eerder: dezelfde datums, bij een week dezelfde weekdagen (364 dagen terug).
 //   Alleen dagen die in beide periodes bekend en voorbij zijn tellen mee in het percentage.
 
 export const SOORTEN = ['dag', 'week', 'maand', 'jaar', 'alles'];
-const VELDEN = ['stroom', 'dal', 'terug', 'gas', 'euro', 'temp', 'temp_min', 'temp_max'];
+const VELDEN = ['stroom', 'dal', 'terug', 'gas', 'euro', 'temp', 'temp_min', 'temp_max', 'stroomEuro', 'stroomTotaal', 'gasTotaal'];
 const leeg = (datum) => ({ datum, ...Object.fromEntries(VELDEN.map((k) => [k, null])) });
 const rond = (v) => Math.round(v * 1000) / 1000;
 const datum = (s) => new Date(`${s}T12:00:00Z`);
@@ -169,6 +170,7 @@ export function periodeOverzicht(per, soort, dag, vandaag, compleetTot = null) {
   const metGasTemp = metTemp.filter((d) => bekend(d.gas));
   const metKosten = voorbij.filter((d) => bekend(d.euro) && bekend(d.gas));
   const kostenParen = paren(['euro', 'gas']);
+  const KOSTEN = ['stroomEuro', 'stroomTotaal', 'gasTotaal']; // fix-40
 
   const gaten = {};
   for (const k of ['stroom', 'gas']) {
@@ -185,16 +187,24 @@ export function periodeOverzicht(per, soort, dag, vandaag, compleetTot = null) {
     aantal: {
       stroom: voorbij.filter((d) => bekend(d.stroom)).length, gas: voorbij.filter((d) => bekend(d.gas)).length,
       euro: metKosten.length, graaddagen: metTemp.length, m3gd: metGasTemp.length,
+      ...Object.fromEntries(KOSTEN.map((k) => [k, voorbij.filter((d) => bekend(d[k])).length])),
     },
     vergelijk: {
       stroom: verschil(['stroom'], (l) => tel(l, 'stroom')),
       gas: verschil(['gas'], (l) => tel(l, 'gas')),
       euro: verschil(['euro', 'gas'], (l) => tel(l, 'euro')),
+      ...Object.fromEntries(KOSTEN.map((k) => [k, verschil([k], (l) => tel(l, k))])),
       graaddagen: verschil(['temp'], somGd),
       m3gd: verschil(['gas', 'temp'], perGd),
     },
     // Gemiddelde gasprijs over dagen met kosten; toen over dezelfde dagen een jaar eerder.
     gasprijs: { nu: prijs(metKosten), dagen: metKosten.length, toen: prijs(kostenParen.map((x) => x[1])) },
+    // fix-40: gemiddelde prijs per kWh of m³, over de dagen met die kosten (ook vandaag tot nu).
+    gemPrijs: Object.fromEntries(KOSTEN.map((k) => {
+      const l = dagen.filter((d) => bekend(d[k]));
+      const n = tel(l, k === 'gasTotaal' ? 'gas' : 'stroom');
+      return [k, n > 0 ? tel(l, k) / n : null];
+    })),
     gaten,
   };
 }

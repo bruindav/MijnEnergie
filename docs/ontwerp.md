@@ -1,4 +1,4 @@
-<!-- fix-39: planning bijgewerkt. -->
+<!-- fix-40 en fix-39: planning bijgewerkt. -->
 <!-- fix-20: paragraaf P1-meter. -->
 <!-- fix-1, bijgewerkt in fix-2 t/m fix-18 -->
 # Ontwerp MijnEnergie
@@ -115,4 +115,5 @@ De repo is publiek. Daarom staat er **geen** eigen verbruiksdata, EAN-code of kl
 | fix-17 | tabblad Simulatie: hybride warmtepomp met instelbare gasbesparing, SCOP en investering; kosten nu vs met warmtepomp en terugverdientijd |
 | fix-18 | Simulatie: zonnepanelen. Aantal, Wp, richting, helling, verlies en degradatie instelbaar; opwek per uur (werkelijk weer via Open-Meteo of gemiddeld jaar) naast het geschatte eigen verbruik per uur; direct gebruikt vs teruggeleverd per seizoensdag en per maand; besparing zonder saldering (vanaf 2027) en met saldering; varianten vergelijken; terugverdientijd met degradatie |
 | fix-39 | Verbruik: P1-kaart, kerncijfers en periodegrafiek samengevoegd tot één overzicht, steeds naast vorig jaar; P1-dagen ook aanvullen als de app open blijft |
+| fix-40 | Verbruik: keuze Stroom of Gas; tegels Stroomkosten (marktprijs en totaalprijs) en Gaskosten (totaalprijs); stroomprijs per dag vanaf 2022 |
 | later | P1 (verbruik per uur/kwartier), thuisbatterij in de zonnesimulatie, historie van dagprijzen, meer scenario's (volledige warmtepomp, ander contract) |

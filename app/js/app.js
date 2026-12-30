@@ -1,3 +1,5 @@
+// fix-40: Verbruik: keuze Stroom of Gas geldt voor het hele tabblad; tegels Stroomkosten (marktprijs en totaalprijs) en
+//         Gaskosten (totaalprijs).
 // fix-39: tabblad Verbruik: één kaart Overzicht (P1-kaart, Kerncijfers en periodegrafiek samen) met steeds het vorige jaar;
 //         nieuwe P1-dagen worden ook aangevuld als de app open blijft staan.
 // fix-38: controlestap toont de opbouw van het maandtotaal; duidelijker wat het wis-vinkje weggooit.
@@ -41,7 +43,8 @@ import { maakImportPlan, isVoorbeeld, p1Overlap, metP1Keuze, maandOpbouw } from 
 import { vulTemperaturenAan, LOCATIE, zoekLocatie } from './temperatuur.js';
 import { perPeriode, standaardKernjaar, maandOverJaren, volleJaren, MIN_DAGEN_MAAND } from './bereken.js';
 import { maandLijnen, spreiding, jaarKleur, fmt, zetDrager, prijsLijnen, voordeelStaven, fmtM3Prijs, periodeLabel, kostenStaven, simulatieStaven, terugverdienGrafiek, zonStaven, uurStaven, stroomUurStaven, vermogenLijn, overzichtStaven, tempLijnen } from './grafieken.js';
-import { laadTarieven, laadDagprijzen, prijsPerPeriode, ebTarief, STANDAARD_OPSLAG, BTW, laadStroomprijzen, laadEbStroom, STANDAARD_OPSLAG_STROOM } from './gasprijs.js';
+import { laadTarieven, laadDagprijzen, prijsPerPeriode, ebTarief, STANDAARD_OPSLAG, BTW, laadStroomprijzen, laadEbStroom, STANDAARD_OPSLAG_STROOM, laadStroomhistorie } from './gasprijs.js';
+import { vulKosten } from './dagkosten.js'; // fix-40
 import {
   ONDERDELEN, kostenPerMaand, laadStroomTarieven, schoneKosten, // fix-14
   NETBEHEERDERS, contractenVan, schoonContract, overlap, sorteerContracten, laadNetbeheer, laadLeveranciers, netbeheerPerMaand, MAX_CONTRACTEN, // fix-15
@@ -599,6 +602,39 @@ function prijsInfo(o, naamNu, naamToen) {
   return uit;
 }
 
+/** fix-40: uitleg bij Stroomkosten (marktprijs, totaalprijs) en Gaskosten (totaalprijs). */
+function kostenInfo(k, o, naamNu) {
+  const gas = k === 'gasTotaal';
+  const jaar = Number(o.van.slice(0, 4));
+  const eenheid = gas ? 'm³' : 'kWh';
+  const perEenheid = (v) => (gas ? fmtM3Prijs(v) : `€ ${getalNL(v, 3)} per kWh`);
+  const uit = [];
+  if (o.gemPrijs[k] !== null) {
+    const kop = el('p');
+    kop.append(document.createTextNode(`Gemiddeld ${naamNu}: `), el('b', perEenheid(o.gemPrijs[k])), document.createTextNode(', gewogen naar je verbruik.'));
+    uit.push(kop);
+  }
+  const lijst = el('ul');
+  const li = (t) => lijst.append(el('li', t));
+  if (k === 'stroomEuro') {
+    const { opslagStroom } = prijs;
+    uit.push(el('p', 'De kale marktprijs van elke dag (de inkoopprijs), apart gemiddeld over de normaal- en de daluren, keer je verbruik in die uren. Het is een benadering: binnen die uren verschilt de prijs per uur.'));
+    li('✓ inclusief btw');
+    li(`✗ zonder opslag van je leverancier (ingesteld: ${perEenheid(opslagStroom)})`);
+    li('✗ zonder energiebelasting, netbeheerkosten en vaste leveringskosten');
+    uit.push(lijst, el('p', `Bron stroomprijzen: ${prijs.stroomhistorie.bron}.`));
+    return uit;
+  }
+  const eb = gas ? ebTarief(prijs.tarieven, jaar) : prijs.ebStroom(jaar);
+  uit.push(el('p', `Wat je per ${eenheid} betaalt bij een dynamisch contract:`));
+  li('✓ marktprijs incl. btw');
+  li(`✓ opslag van je leverancier (${perEenheid(gas ? prijs.opslag : prijs.opslagStroom)}, aan te passen bij Prijzen)`);
+  li(`✓ energiebelasting van dat jaar${ov.soort === 'alles' ? '' : ` (${jaar}: ${perEenheid(eb)} incl. btw)`}`);
+  li(`✗ zonder netbeheerkosten en vaste leveringskosten${gas ? '' : ', en zonder de vermindering energiebelasting'}`);
+  uit.push(lijst, el('p', 'Had je in deze periode een vast contract, of wil je de vaste kosten erbij? Kijk dan in het tabblad Kosten.'));
+  return uit;
+}
+
 function cel(rij, tekst, klasse) { rij.append(el('td', tekst, klasse)); }
 
 function tekenMaandtabel() {
@@ -752,6 +788,20 @@ const laatsteDag = (drager) => staat.data[drager].rijen.at(-1)?.datum ?? null;
 /** Nieuwste dag in het overzicht: vandaag met een P1-meter, anders de laatste ingelezen dag. */
 const nieuwsteDag = () => (p1Actief() ? vandaagNL() : ['gas', 'stroom'].map(laatsteDag).filter(Boolean).sort().at(-1) ?? vandaagNL());
 
+/** fix-40: tarieven en stroomprijzen per dag. Mislukt er iets, dan ontbreken alleen die kosten. Elke 3 uur opnieuw, want de app blijft soms dagen open. */
+const kostenBasis = { tijd: 0, belofte: null };
+function laadKostenBasis() {
+  if (!kostenBasis.belofte || Date.now() - kostenBasis.tijd > 3 * 3600 * 1000) {
+    kostenBasis.tijd = Date.now();
+    kostenBasis.belofte = Promise.all([
+      prijs.tarieven ? null : laadTarieven().then((t) => { prijs.tarieven = t; }).catch(() => {}),
+      prijs.ebStroom ? null : laadEbStroom().then((f) => { prijs.ebStroom = f; }).catch(() => {}),
+      laadStroomhistorie().then((h) => { if (h) prijs.stroomhistorie = h; }),
+    ]);
+  }
+  return kostenBasis.belofte;
+}
+
 /** P1-metingen die nog niet als dag zijn opgeslagen, tot nu. Eén minuut bewaard, zodat bladeren niets extra ophaalt. */
 async function recenteMetingen() {
   const vandaag = vandaagNL();
@@ -796,7 +846,11 @@ async function tekenOverzicht() {
   const nieuwste = nieuwsteDag();
   const dag = ov.dag ?? nieuwste;
   const isDag = soort === 'dag';
-  const { dagen, recent, mislukt } = await overzichtDagen();
+  const [{ dagen, recent, mislukt }] = await Promise.all([overzichtDagen(), laadKostenBasis()]);
+  vulKosten(dagen, {
+    stroom: prijs.stroomhistorie?.per ?? null, opslagStroom: prijs.opslagStroom, opslagGas: prijs.opslag,
+    ebStroom: prijs.ebStroom ?? null, ebGas: prijs.tarieven ? (jaar) => ebTarief(prijs.tarieven, jaar) : null,
+  });
   if (beurt !== ov.beurt) return;
   const vandaag = vandaagNL();
   const compleetTot = p1Actief() && !mislukt ? plusDagen(vandaag, -1) : null;
@@ -823,6 +877,8 @@ async function tekenOverzicht() {
   toonSamenvatting(dagen, nieuwste, vandaag, compleetTot);
 
   $('grafiek-ov-temp').hidden = isDag;
+  $('grafiek-ov-stroom').hidden = staat.drager !== 'stroom'; // fix-40
+  $('grafiek-ov-gas').hidden = staat.drager !== 'gas';
   $('ov-dagkeuze').hidden = true;
   let status = '';
   if (isDag) {
@@ -839,10 +895,10 @@ async function tekenOverzicht() {
     const staven = (k, min) => o.rijen.map((r) => ({
       sleutel: r.sleutel, plus: r[k], min: min ? r[min] : null, lopend: r.lopend, vorig: r.vorig ? { sleutel: r.vorig.sleutel, plus: r.vorig[k] } : null,
     }));
-    overzichtStaven($('grafiek-ov-stroom'), staven('stroom', 'terug'), { soort, eenheid: 'kWh', klasse: 'sim-stroom', label: 'Van het net', titel: 'Stroom' });
-    overzichtStaven($('grafiek-ov-gas'), staven('gas'), { soort, eenheid: 'm³', klasse: 'sim-gas', label: 'Gas', titel: 'Gas' });
+    if (staat.drager === 'stroom') overzichtStaven($('grafiek-ov-stroom'), staven('stroom', 'terug'), { soort, eenheid: 'kWh', klasse: 'sim-stroom', label: 'Van het net', titel: 'Stroom' });
+    else overzichtStaven($('grafiek-ov-gas'), staven('gas'), { soort, eenheid: 'm³', klasse: 'sim-gas', label: 'Gas', titel: 'Gas' });
     tempLijnen($('grafiek-ov-temp'), o.rijen, soort);
-    const heeftToen = o.rijen.some((r) => r.vorig && ['stroom', 'gas', 'temp'].some((k) => (r.vorig[k] ?? null) !== null));
+    const heeftToen = o.rijen.some((r) => r.vorig && [staat.drager, 'temp'].some((k) => (r.vorig[k] ?? null) !== null));
     toonOvLegenda(naamNu, heeftToen ? naamToen : null, true);
     if (o.van <= vandaag && vandaag <= o.tot && recent) status = `${soort === 'jaar' || soort === 'alles' ? 'De lopende maand' : 'Vandaag'} is lichter gekleurd.`;
   }
@@ -856,13 +912,13 @@ function toonOvLegenda(naamNu, naamToen, metTemp) {
   const item = (klassen, tekst) => { const s = el('span'); s.append(...klassen.map((k) => el('i', null, `sw ${k}`)), document.createTextNode(tekst)); return s; };
   $('ov-legenda').hidden = !naamToen;
   $('ov-legenda').replaceChildren(...(naamToen
-    ? [item(['sw-simstroom', 'sw-simgas', ...(metTemp ? ['sw-temp'] : [])], naamNu), item(['sw-vorig', ...(metTemp ? ['sw-tempvorig'] : [])], naamToen)] : []));
+    ? [item([`sw-sim${staat.drager}`, ...(metTemp ? ['sw-temp'] : [])], naamNu), item(['sw-vorig', ...(metTemp ? ['sw-tempvorig'] : [])], naamToen)] : []));
 }
 
 /** Meldt dagen zonder meting in de gekozen periode: het totaal is dan te laag. */
 function toonGaten(o) {
   const delen = [];
-  for (const k of ['stroom', 'gas']) {
+  for (const k of [staat.drager]) { // fix-40
     const lijst = o.gaten[k];
     if (!lijst.length) continue;
     const r = reeksen(lijst);
@@ -876,7 +932,8 @@ function toonGaten(o) {
 function toonOvTegels(o, soort, naamNu, naamToen, vandaag, dagen) {
   const isDag = soort === 'dag';
   const isVandaag = isDag && o.van === vandaag;
-  const voorbij = Math.max(o.aantal.stroom, o.aantal.gas);
+  const stroom = staat.drager === 'stroom'; // fix-40: alleen de gekozen drager
+  const voorbij = o.aantal[staat.drager];
   const tov = (k) => {
     const v = o.vergelijk[k];
     if (!v) return '';
@@ -900,18 +957,28 @@ function toonOvTegels(o, soort, naamNu, naamToen, vandaag, dagen) {
   };
   const dalPct = o.totaal.dal !== null && o.totaal.stroom > 0 && !isVandaag ? `${Math.round((o.totaal.dal / o.totaal.stroom) * 100)}% dal` : '';
   const tegels = [];
-  if (heeftData('stroom') || o.totaal.stroom !== null) {
+  const kosten = (k, label, id) => {
+    const aantal = o.aantal[stroom ? 'stroom' : 'gas'];
+    const extra = o.aantal[k] < aantal ? `over ${getalNL(o.aantal[k], 0)} van ${aantalDagen(aantal)}` : '';
+    tegels.push(metInfo(maak(k, label, fmt.euro(o.totaal[k]), '', { extra }), id, kostenInfo(k, o, naamNu), `Uitleg ${label}`));
+  };
+  if (stroom) {
     tegels.push(maak('stroom', 'Stroom van het net', getalNL(o.totaal.stroom, cijfers), 'kWh', { extra: [perDag('stroom'), dalPct].filter(Boolean).join(', ') }));
   }
-  if (o.totaal.terug > 0) tegels.push(tegel('Teruggeleverd', getalNL(o.totaal.terug, cijfers), 'kWh', null, null, ''));
-  if (heeftData('gas') || o.totaal.gas !== null) {
+  if (stroom && o.totaal.terug > 0) tegels.push(tegel('Teruggeleverd', getalNL(o.totaal.terug, cijfers), 'kWh', null, null, ''));
+  if (stroom) {
+    if (o.totaal.stroomEuro !== null) kosten('stroomEuro', 'Stroomkosten (marktprijs)', 'info-stroomkosten');
+    else if (o.totaal.stroom !== null) tegels.push(tegel('Stroomkosten (marktprijs)', '—', '', null, null, 'geen stroomprijzen beschikbaar voor deze periode'));
+    if (o.totaal.stroomTotaal !== null) kosten('stroomTotaal', 'Stroomkosten (totaalprijs)', 'info-stroomtotaal');
+  } else {
     tegels.push(maak('gas', 'Gas', getalNL(o.totaal.gas, cijfers), 'm³', { extra: perDag('gas') }));
   }
-  if (o.aantal.euro) {
+  if (!stroom && o.aantal.euro) {
     const deel = o.aantal.euro < o.aantal.gas ? `over ${getalNL(o.aantal.euro, 0)} van ${aantalDagen(o.aantal.gas)}` : '';
     tegels.push(metInfo(maak('euro', 'Gaskosten (marktprijs)', fmt.euro(o.totaal.euro), '', { extra: deel }), 'info-gaskosten', prijsInfo(o, naamNu, naamToen)));
+    if (o.totaal.gasTotaal !== null) kosten('gasTotaal', 'Gaskosten (totaalprijs)', 'info-gastotaal');
   }
-  if (o.aantal.graaddagen && !isDag) {
+  if (!stroom && o.aantal.graaddagen && !isDag) {
     const deel = o.aantal.graaddagen < voorbij ? `over ${getalNL(o.aantal.graaddagen, 0)} van ${aantalDagen(voorbij)}` : '';
     tegels.push(metInfo(maak('graaddagen', 'Graaddagen', fmt.gd(o.totaal.graaddagen), '', { lager: null, extra: [deel, 'hoger = kouder'].filter(Boolean).join('; ') }), 'info-graaddagen', graaddagInfo(), 'Uitleg graaddagen'));
     if (o.totaal.m3gd !== null) {
@@ -932,28 +999,29 @@ async function tekenOvDag(dag, recent, beurt) {
   const [per, perToen] = p1Actief() ? await Promise.all([haal(dag), eerder ? haal(eerder) : new Map()]) : [new Map(), new Map()];
   if (beurt !== ov.beurt) return '';
   const uren = urenVanDag(per, dag);
-  const heeft = uren.some((u) => u.stroom !== null || u.gas !== null);
-  $('ov-dagkeuze').hidden = !heeft;
+  const k = staat.drager; // fix-40
+  const heeft = uren.some((u) => u[k] !== null);
+  $('ov-dagkeuze').hidden = !heeft || k !== 'stroom';
   if (!heeft) {
     for (const id of ['grafiek-ov-stroom', 'grafiek-ov-gas']) $(id).replaceChildren();
     toonOvLegenda('', null, false);
     return 'Van deze dag zijn geen metingen per uur; alleen het dagtotaal.';
   }
   const toen = eerder ? urenVanDag(perToen, eerder) : [];
-  const heeftToen = toen.some((u) => u.stroom !== null || u.gas !== null);
+  const heeftToen = toen.some((u) => u[k] !== null);
   const vermogen = vermogenVanDag(per, dag);
   const lopend = uren.find((u) => u.tot !== null);
-  const rijen = (k, min) => uren.map((u, i) => ({
+  const rijen = (min) => uren.map((u, i) => ({
     uur: u.uur, sleutel: u.sleutel, plus: u[k], min: min ? u[min] : null, lopend: u.tot !== null ? `lopend uur, tot ${klokje(u.tot)}` : null,
     vorig: heeftToen ? { plus: toen[i][k], label: kortNaam(eerder) } : null,
   }));
-  if (ov.dagweergave === 'vermogen') vermogenLijn($('grafiek-ov-stroom'), vermogen);
-  else uurStaven($('grafiek-ov-stroom'), rijen('stroom', 'terug'), { eenheid: 'kWh', klasse: 'sim-stroom', label: 'Van het net', titel: 'Stroom' });
-  uurStaven($('grafiek-ov-gas'), rijen('gas'), { eenheid: 'm³', klasse: 'sim-gas', label: 'Gas', titel: 'Gas' });
+  if (k === 'gas') uurStaven($('grafiek-ov-gas'), rijen(), { eenheid: 'm³', klasse: 'sim-gas', label: 'Gas', titel: 'Gas' });
+  else if (ov.dagweergave === 'vermogen') vermogenLijn($('grafiek-ov-stroom'), vermogen);
+  else uurStaven($('grafiek-ov-stroom'), rijen('terug'), { eenheid: 'kWh', klasse: 'sim-stroom', label: 'Van het net', titel: 'Stroom' });
   toonOvLegenda(kortNaam(dag), heeftToen ? kortNaam(eerder) : null, false);
   const piek = vermogen.filter((p) => p.afname !== null).reduce((a, b) => (a === null || b.afname > a.afname ? b : a), null);
   const zin = [];
-  if (piek) zin.push(`Hoogste kwartier: ${getalNL(piek.afname, 0)} W, van ${klokje(piek.van)} tot ${klokje(piek.tot)}.`);
+  if (piek && k === 'stroom') zin.push(`Hoogste kwartier: ${getalNL(piek.afname, 0)} W, van ${klokje(piek.van)} tot ${klokje(piek.tot)}.`);
   if (lopend) zin.push(`Laatste meting ${klokje((per.get(dag) || []).at(-1).min)}; het uur van ${lopend.uur}:00 loopt nog en is lichter gekleurd.`);
   if (!heeftToen && eerder) zin.push(`Van ${kortNaam(eerder)} zijn geen metingen per uur, dus die staan niet in de grafiek.`);
   return zin.join(' ');
@@ -1015,6 +1083,7 @@ const prijs = {
   periode: 'maand', periodeJaar: null, jaar: null,
   tarieven: null, dagprijzen: undefined, fout: null,
   opslagStroom: STANDAARD_OPSLAG_STROOM, stroomprijzen: undefined, ebStroom: undefined, // fix-29
+  stroomhistorie: null, // fix-40
 };
 function laadPrijsInstellingen() {
   try {
