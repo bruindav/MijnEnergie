@@ -1,3 +1,4 @@
+/* fix-40: keuze Stroom/Gas over de volle breedte bovenaan Verbruik. */
 /* fix-39: overzicht: vorig jaar in grijs, temperatuur, melding over ontbrekende dagen. */
 /* fix-38: wis-keuze bij het inladen. */
 /* fix-37: keuze tussen bestand en P1-meting bij het inladen. */
@@ -377,6 +378,7 @@ a:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .p1-lijn.afname { stroke: var(--serie-4); } .p1-lijn.terug { stroke: var(--serie-3); }
 .knop:disabled { opacity: 0.4; cursor: default; }
 #ov-tegels { margin-bottom: 14px; }
+#drager-balk .seg { display: flex; } #drager-balk .seg button { flex: 1; padding: 11px 12px; font-size: 1rem; }
 @media (max-width: 480px) { #overzicht .bar { gap: 6px; } #overzicht .bar .knop { padding: 8px 10px; } }
 .vorig-jaar { fill: var(--vorig); } .sw-vorig { background: var(--vorig); }
 .lijn.temp-vorig { stroke: var(--vorig-lijn); stroke-dasharray: 5 4; } .punt-temp-vorig { fill: var(--vorig-lijn); } .punt-temp { fill: var(--temp); }

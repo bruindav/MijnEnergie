@@ -1,4 +1,5 @@
 <!DOCTYPE html>
+<!-- fix-40: Verbruik: keuze Stroom of Gas bovenaan, geldt voor het overzicht en voor Jaren vergelijken. -->
 <!-- fix-39: Verbruik: één kaart Overzicht (P1-kaart, Kerncijfers en Verbruik en temperatuur samen), steeds naast vorig jaar. -->
 <!-- fix-38: inladen: wis-keuze apart, met precies wat er verdwijnt. -->
 <!-- fix-37: bij het inladen kiezen tussen het bestand en de P1-meting. -->
@@ -83,6 +84,13 @@
     </div>
 
     <div id="met-data" hidden>
+      <!-- fix-40: Stroom of Gas, voor het hele tabblad -->
+      <div class="drager-balk" id="drager-balk" hidden>
+        <div class="seg groot" role="group" aria-label="Stroom of gas" id="kies-drager">
+          <button type="button" data-waarde="stroom" aria-pressed="false">Stroom</button>
+          <button type="button" data-waarde="gas" class="aan" aria-pressed="true">Gas</button>
+        </div>
+      </div>
       <!-- fix-39: één overzicht voor gas en stroom, ongeacht of de data uit een import of van de P1-meter komt. -->
       <section class="card" id="overzicht" aria-labelledby="ov-titel">
         <h2 id="ov-titel">Overzicht</h2>
@@ -118,12 +126,6 @@
       </section>
 
       <h2 class="vergelijk-kop">Jaren vergelijken</h2>
-      <div class="bar" id="drager-balk" hidden>
-        <div class="seg groot" role="group" aria-label="Energiedrager" id="kies-drager">
-          <button type="button" data-waarde="gas" class="aan" aria-pressed="true">Gas</button>
-          <button type="button" data-waarde="stroom">Stroom</button>
-        </div>
-      </div>
       <details class="card fold" open>
         <summary><h2>Maanden vergelijken</h2></summary>
         <p class="muted">Elke lijn is een jaar.<span class="alleen-gas"> Kies <b>m³ per graaddag</b> om het weer weg te rekenen: dan zie je of je echt zuiniger stookte.</span></p>

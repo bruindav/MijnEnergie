@@ -1,3 +1,4 @@
+# fix-40: houdt ook de stroomprijs per dag bij (data/stroomhistorie.json) voor de stroomkosten in het overzicht.
 # fix-34: pakketnaam per poging, zodat "Re-run" werkt (anders 2x "github-pages" in dezelfde run), en
 #         publiceren na een halve minuut nog eens proberen als GitHub even hapert.
 # fix-29: haalt ook de stroomprijs per uur op (data/stroomprijzen.json), met de vorige als terugval.
@@ -49,8 +50,11 @@ jobs:
         run: |
           curl -sfL -m 20 "${{ steps.pages.outputs.base_url }}/data/dagprijzen.json" -o /tmp/vorige-dagprijzen.json || true
           curl -sfL -m 20 "${{ steps.pages.outputs.base_url }}/data/stroomprijzen.json" -o /tmp/vorige-stroomprijzen.json || true
+          curl -sfL -m 20 "${{ steps.pages.outputs.base_url }}/data/stroomhistorie.json" -o /tmp/vorige-stroomhistorie.json || true
           python3 scripts/haal_dagprijzen.py _site/data/dagprijzen.json 60 --vorige /tmp/vorige-dagprijzen.json \
-            --stroom _site/data/stroomprijzen.json --stroom-vorige /tmp/vorige-stroomprijzen.json
+            --stroom _site/data/stroomprijzen.json --stroom-vorige /tmp/vorige-stroomprijzen.json \
+            --historie _site/data/stroomhistorie.json --historie-basis app/data/publiek/stroomhistorie.json \
+            --historie-vorige /tmp/vorige-stroomhistorie.json
       - uses: actions/upload-pages-artifact@v3
         with:
           name: github-pages-${{ github.run_attempt }}
